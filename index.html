@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OPTIGEST v3.0 — Tableau de bord (Phase 1 Démo)</title>
+  <meta name="description" content="OPTIGEST v3.0 Phase 1 : squelette d'interface responsive Prisme & Atelier et Tableau de bord démo en MAD pour magasins d'optique.">
+  <link rel="icon" type="image/png" href="assets/logo-optigest.png">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barre latérale principale (10 modules V1) -->
+    <aside class="sidebar" id="sidebar" aria-label="Navigation principale OPTIGEST">
+      <div class="sidebar__header">
+        <div class="sidebar__brand">
+          <div class="sidebar__logo-frame">
+            <img src="assets/logo-optigest.png" alt="Logo OPTIGEST" class="sidebar__logo" width="36" height="36">
+          </div>
+          <div class="sidebar__brand-text">
+            <span class="sidebar__title">OPTIGEST</span>
+            <span class="sidebar__subtitle">Prisme &amp; Atelier · v3.0</span>
+          </div>
+        </div>
+        <button type="button" class="sidebar__close-btn" id="sidebar-close-btn" aria-label="Fermer le menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar__nav-wrap" aria-label="Modules OPTIGEST V1">
+        <div class="sidebar__section-label">Modules V1 (10)</div>
+        <ul class="sidebar__nav" id="sidebar-nav"></ul>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div class="sidebar__footer-row">
+          <span>Environnement démo</span>
+          <span class="sidebar__phase-tag">Phase 1</span>
+        </div>
+        <span>Devise : MAD · Sans diagnostic médical</span>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Espace de travail principal -->
+    <div class="workspace">
+      <!-- Barre supérieure -->
+      <header class="topbar" role="banner">
+        <div class="topbar__left">
+          <button type="button" class="menu-toggle-btn" id="menu-toggle-btn" aria-label="Ouvrir le menu de navigation" aria-controls="sidebar" aria-expanded="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+
+          <div class="store-picker" title="Sélecteur de magasin actif (store_id) — Aperçu UI démo Phase 1">
+            <label for="store-selector" class="store-picker__label">Magasin</label>
+            <select id="store-selector" class="store-picker__select" aria-label="Sélecteur de magasin actif (store_id)"></select>
+          </div>
+
+          <div class="search-box">
+            <svg class="search-box__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <label for="quick-search-input" class="sr-only">Recherche rapide démo</label>
+            <input
+              type="search"
+              id="quick-search-input"
+              class="search-box__input"
+              placeholder="Recherche rapide (démo) : client, réf., statut..."
+              autocomplete="off"
+            >
+            <button type="button" id="quick-search-clear" class="search-box__clear" aria-label="Effacer la recherche">&times;</button>
+          </div>
+        </div>
+
+        <div class="topbar__right">
+          <div class="network-pill" id="network-status" role="status" aria-live="polite">
+            <span class="network-pill__dot" aria-hidden="true"></span>
+            <span id="network-status-text">En ligne</span>
+          </div>
+
+          <div class="user-chip" id="demo-user-profile" title="Profil utilisateur démo (Phase 1 sans authentification serveur)">
+            <span class="user-chip__avatar" aria-hidden="true">AB</span>
+            <div class="user-chip__info">
+              <span class="user-chip__name">Amine B.</span>
+              <span class="user-chip__role">Admin · Démo</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Zone de rendu du module actif -->
+      <main id="main-content" class="main-content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Bouton flottant Agent IA -->
+  <button
+    type="button"
+    id="ai-fab"
+    class="ai-fab"
+    aria-controls="ai-drawer"
+    aria-expanded="false"
+  >
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+    </svg>
+    <span>Agent IA</span>
+    <span class="ai-fab__badge">Phase 8</span>
+  </button>
+
+  <!-- Panneau latéral Agent IA (coquille Phase 1) -->
+  <div class="ai-backdrop" id="ai-backdrop" aria-hidden="true"></div>
+  <aside
+    id="ai-drawer"
+    class="ai-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="ai-drawer-title"
+    aria-hidden="true"
+  >
+    <div class="ai-drawer__header">
+      <div class="ai-drawer__title-wrap">
+        <h2 class="ai-drawer__title" id="ai-drawer-title">Agent Opticien IA</h2>
+        <span class="ai-drawer__subtitle">Coquille UI · Aucune connexion API active</span>
+      </div>
+      <button type="button" class="ai-drawer__close" id="ai-drawer-close" aria-label="Fermer le panneau Agent IA">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="ai-drawer__body">
+      <div class="ai-status-box">
+        <span class="ai-status-box__badge">Activation prévue · Phase 8</span>
+        <h3 class="ai-status-box__title">Mode Hybride non activé en Phase 1</h3>
+        <p class="ai-status-box__text">
+          Le <strong>Mode Hybride</strong> (<strong>Google Gemini</strong> + <strong>garde-fou sans diagnostic médical</strong> + journalisation <code>ai_logs</code>) sera activé en <strong>Phase 8</strong>. Aucun appel API Gemini n’est effectué dans ce squelette UI.
+        </p>
+      </div>
+
+      <div class="ai-guardrail-box" role="note">
+        <strong>Garde-fou réglementaire &amp; métier</strong>
+        OPTIGEST n’affiche, ne génère et ne suggère aucun diagnostic médical. L’assistant restera strictement dédié à l’appui administratif, commercial et opérationnel du magasin.
+      </div>
+
+      <ul class="ai-spec-list">
+        <li>
+          <strong>Google Gemini (Mode Hybride — Phase 8)</strong>
+          Connexion serveur sécurisée, jamais exposée côté navigateur.
+        </li>
+        <li>
+          <strong>Traçabilité <code>ai_logs</code></strong>
+          Enregistrement contrôlé des requêtes et réponses par <code>store_id</code> et utilisateur côté backend.
+        </li>
+        <li>
+          <strong>Cloisonnement multi-magasins</strong>
+          Les permissions et l’isolation <code>store_id</code> seront vérifiées côté serveur et base de données.
+        </li>
+      </ul>
+    </div>
+
+    <div class="ai-drawer__footer">
+      <div class="ai-disabled-input">
+        <label for="ai-demo-input" class="sr-only">Champ désactivé jusqu'à la Phase 8</label>
+        <input
+          type="text"
+          id="ai-demo-input"
+          value="Mode Hybride Gemini activé en Phase 8..."
+          disabled
+          aria-disabled="true"
+        >
+        <button type="button" disabled aria-disabled="true">Phase 8</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="js/demo-data.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="pages/dashboard.js"></script>
+  <script src="pages/module-shell.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

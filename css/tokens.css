@@ -1,0 +1,118 @@
+/* ==========================================================================
+   OPTIGEST v3.0 — Phase 1
+   Identité visuelle « Prisme & Atelier » — Variables CSS & base typographique
+   ========================================================================== */
+
+:root {
+  /* Palette validée « Prisme & Atelier » */
+  --color-primary: #0F5C6E;
+  --color-primary-dark: #0B4452;
+  --color-primary-darker: #083440;
+  --color-primary-soft: #E6F2F4;
+  --color-primary-border: #C3DFE4;
+
+  --color-accent: #D9822B;
+  --color-accent-dark: #B96B1E;
+  --color-accent-soft: #FDF3E7;
+
+  --color-bg: #F6F9FA;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F6F7;
+  --color-text: #102A32;
+  --color-text-secondary: #48646D;
+  --color-text-muted: #6C858D;
+  --color-border: #DCE6E9;
+  --color-border-strong: #C5D5DA;
+
+  /* Couleurs sémantiques validées */
+  --color-success: #15803D;
+  --color-success-bg: #EAF7EE;
+  --color-success-border: #BCE3C9;
+
+  --color-warning: #D97706;
+  --color-warning-bg: #FEF5E6;
+  --color-warning-border: #F5D59E;
+
+  --color-danger: #B91C1C;
+  --color-danger-bg: #FDECEC;
+  --color-danger-border: #F5C2C2;
+
+  /* Typographie */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Rayons & élévation */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  --shadow-xs: 0 1px 2px rgba(16, 42, 50, 0.05);
+  --shadow-sm: 0 2px 6px rgba(16, 42, 50, 0.06), 0 1px 2px rgba(16, 42, 50, 0.04);
+  --shadow-md: 0 8px 24px rgba(16, 42, 50, 0.09), 0 2px 6px rgba(16, 42, 50, 0.04);
+  --shadow-lg: 0 18px 42px rgba(8, 52, 64, 0.18), 0 4px 12px rgba(16, 42, 50, 0.08);
+
+  /* Dimensions de structure */
+  --sidebar-width: 284px;
+  --topbar-height: 68px;
+  --ai-drawer-width: 400px;
+
+  /* Transitions */
+  --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-base: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

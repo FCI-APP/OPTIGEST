@@ -1,0 +1,461 @@
+/* ==========================================================================
+   OPTIGEST v3.0 — Phase 1 (Mode Démo uniquement)
+   Jeu de données statiques de démonstration par store_id et définition des 10 modules V1.
+   Aucune donnée réelle, aucun appel base de données, aucun diagnostic médical.
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  const ICONS = {
+    dashboard: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    clients: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    clientFile: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="10" cy="13" r="2"/><path d="M7 18a3 3 0 0 1 6 0"/></svg>',
+    prescriptions: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
+    inventory: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+    orders: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>',
+    payments: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+    deliveries: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3" width="15" height="13" rx="1"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>',
+    reminders: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+    aiAgent: '<svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+  };
+
+  const MODULES = [
+    {
+      id: 'dashboard',
+      code: 'Module 01',
+      label: 'Tableau de bord',
+      status: 'demo',
+      icon: ICONS.dashboard,
+      plannedPhase: 'Phase 1 (Mode démo actif)',
+      description: 'Vue synthétique des indicateurs du magasin actif, évolution des ventes en MAD et suivi des commandes récentes.'
+    },
+    {
+      id: 'clients',
+      code: 'Module 02',
+      label: 'Gestion des clients',
+      status: 'next',
+      icon: ICONS.clients,
+      plannedPhase: 'Phase suivante',
+      description: 'Répertoire clients multi-magasins avec recherche, création de dossiers et historique commercial.'
+    },
+    {
+      id: 'client-file',
+      code: 'Module 03',
+      label: 'Fiche client',
+      status: 'next',
+      icon: ICONS.clientFile,
+      plannedPhase: 'Phase suivante',
+      description: 'Vue détaillée d’un client : coordonnées, historique des équipements, commandes et règlements.'
+    },
+    {
+      id: 'prescriptions',
+      code: 'Module 04',
+      label: 'Prescriptions',
+      status: 'next',
+      icon: ICONS.prescriptions,
+      plannedPhase: 'Phase suivante',
+      description: 'Archivage structuré des ordonnances optiques fournies par le client, sans aucun diagnostic médical.'
+    },
+    {
+      id: 'inventory',
+      code: 'Module 05',
+      label: 'Produits et stock',
+      status: 'next',
+      icon: ICONS.inventory,
+      plannedPhase: 'Phase suivante',
+      description: 'Catalogue montures, verres et accessoires, mouvements d’atelier et seuils d’alerte par magasin.'
+    },
+    {
+      id: 'orders',
+      code: 'Module 06',
+      label: 'Commandes',
+      status: 'next',
+      icon: ICONS.orders,
+      plannedPhase: 'Phase suivante',
+      description: 'Création et suivi de bout en bout des commandes optiques (acompte, atelier, prête, livrée).'
+    },
+    {
+      id: 'payments',
+      code: 'Module 07',
+      label: 'Paiements et factures',
+      status: 'next',
+      icon: ICONS.payments,
+      plannedPhase: 'Phase suivante',
+      description: 'Encaissements en MAD, gestion des échéances, factures et contrôle des soldes dus.'
+    },
+    {
+      id: 'deliveries',
+      code: 'Module 08',
+      label: 'Livraisons',
+      status: 'next',
+      icon: ICONS.deliveries,
+      plannedPhase: 'Phase suivante',
+      description: 'Planification des retraits en magasin, remises clients et contrôle qualité avant livraison.'
+    },
+    {
+      id: 'reminders',
+      code: 'Module 09',
+      label: 'Rappels WhatsApp & SMS',
+      status: 'next',
+      icon: ICONS.reminders,
+      plannedPhase: 'Phase suivante',
+      description: 'Relances automatisées et manuelles pour commandes prêtes, échéances et rendez-vous d’ajustage.'
+    },
+    {
+      id: 'ai-agent',
+      code: 'Module 10',
+      label: 'Agent Opticien IA',
+      status: 'next',
+      icon: ICONS.aiAgent,
+      plannedPhase: 'Phase 8 (Mode Hybride Gemini)',
+      description: 'Assistant d’aide opérationnelle pour l’équipe magasin en Mode Hybride (Google Gemini + garde-fou sans diagnostic médical + ai_logs).'
+    }
+  ];
+
+  const STORES = [
+    {
+      id: 'MAG-A',
+      name: 'Magasin A — Casablanca Maarif',
+      shortName: 'Magasin A',
+      scopeLabel: 'store_id = MAG-A (aperçu UI démo)'
+    },
+    {
+      id: 'MAG-B',
+      name: 'Magasin B — Rabat Agdal',
+      shortName: 'Magasin B',
+      scopeLabel: 'store_id = MAG-B (aperçu UI démo)'
+    },
+    {
+      id: 'ALL',
+      name: 'Vue Globale Admin',
+      shortName: 'Vue Globale',
+      scopeLabel: 'Vue consolidée Admin (MAG-A + MAG-B)'
+    }
+  ];
+
+  const SALES_LABELS_14D = [
+    '11/12', '12/12', '13/12', '14/12', '15/12', '16/12', '17/12',
+    '18/12', '19/12', '20/12', '21/12', '22/12', '23/12', '24/12'
+  ];
+
+  const SALES_MAG_A_14D = [
+    11200, 12800, 13400, 9800, 11900, 14200, 13600,
+    12400, 13900, 15100, 10800, 13200, 13750, 14850
+  ];
+
+  const SALES_MAG_B_14D = [
+    7400, 8100, 8900, 6500, 7800, 9200, 8700,
+    8200, 9100, 9850, 7100, 8650, 9200, 9600
+  ];
+
+  const SALES_ALL_14D = SALES_MAG_A_14D.map(function (val, idx) {
+    return val + SALES_MAG_B_14D[idx];
+  });
+
+  const KPI_BY_STORE = {
+    'MAG-A': [
+      {
+        id: 'kpi-ventes',
+        label: 'Ventes du jour',
+        value: '14 850 MAD',
+        detail: '9 dossiers enregistrés',
+        statusText: '+8 % vs veille (démo)',
+        statusTone: 'success',
+        cardTone: 'primary',
+        icon: 'sales'
+      },
+      {
+        id: 'kpi-encaissements',
+        label: 'Encaissements',
+        value: '11 200 MAD',
+        detail: 'Espèces, TPE & virements',
+        statusText: '75 % encaissé',
+        statusTone: 'success',
+        cardTone: 'success',
+        icon: 'cash'
+      },
+      {
+        id: 'kpi-pretes',
+        label: 'Commandes prêtes',
+        value: '7',
+        detail: 'Contrôle atelier validé',
+        statusText: 'En attente de retrait',
+        statusTone: 'primary',
+        cardTone: 'primary',
+        icon: 'ready'
+      },
+      {
+        id: 'kpi-livraisons',
+        label: 'Livraisons du jour',
+        value: '5',
+        detail: 'Remises magasin planifiées',
+        statusText: '3 déjà livrées',
+        statusTone: 'success',
+        cardTone: 'accent',
+        icon: 'delivery'
+      },
+      {
+        id: 'kpi-echeances',
+        label: 'Échéances dues',
+        value: '3',
+        detail: '4 350 MAD à recouvrer',
+        statusText: '1 solde bloqué',
+        statusTone: 'danger',
+        cardTone: 'danger',
+        icon: 'due'
+      },
+      {
+        id: 'kpi-stock',
+        label: 'Alertes stock bas',
+        value: '4',
+        detail: 'Montures & verres stock',
+        statusText: 'Seuil atteint',
+        statusTone: 'warning',
+        cardTone: 'warning',
+        icon: 'stock'
+      }
+    ],
+    'MAG-B': [
+      {
+        id: 'kpi-ventes',
+        label: 'Ventes du jour',
+        value: '9 600 MAD',
+        detail: '6 dossiers enregistrés',
+        statusText: '+4 % vs veille (démo)',
+        statusTone: 'success',
+        cardTone: 'primary',
+        icon: 'sales'
+      },
+      {
+        id: 'kpi-encaissements',
+        label: 'Encaissements',
+        value: '7 900 MAD',
+        detail: 'Espèces & TPE magasin',
+        statusText: '82 % encaissé',
+        statusTone: 'success',
+        cardTone: 'success',
+        icon: 'cash'
+      },
+      {
+        id: 'kpi-pretes',
+        label: 'Commandes prêtes',
+        value: '5',
+        detail: 'Contrôle atelier validé',
+        statusText: 'En attente de retrait',
+        statusTone: 'primary',
+        cardTone: 'primary',
+        icon: 'ready'
+      },
+      {
+        id: 'kpi-livraisons',
+        label: 'Livraisons du jour',
+        value: '4',
+        detail: 'Remises magasin planifiées',
+        statusText: '2 déjà livrées',
+        statusTone: 'success',
+        cardTone: 'accent',
+        icon: 'delivery'
+      },
+      {
+        id: 'kpi-echeances',
+        label: 'Échéances dues',
+        value: '2',
+        detail: '2 150 MAD à recouvrer',
+        statusText: 'Échéance proche',
+        statusTone: 'warning',
+        cardTone: 'warning',
+        icon: 'due'
+      },
+      {
+        id: 'kpi-stock',
+        label: 'Alertes stock bas',
+        value: '3',
+        detail: 'Montures solaires & étuis',
+        statusText: 'À réapprovisionner',
+        statusTone: 'warning',
+        cardTone: 'warning',
+        icon: 'stock'
+      }
+    ],
+    'ALL': [
+      {
+        id: 'kpi-ventes',
+        label: 'Ventes du jour',
+        value: '24 450 MAD',
+        detail: '15 dossiers (2 magasins)',
+        statusText: '+6,4 % vs veille (démo)',
+        statusTone: 'success',
+        cardTone: 'primary',
+        icon: 'sales'
+      },
+      {
+        id: 'kpi-encaissements',
+        label: 'Encaissements',
+        value: '19 100 MAD',
+        detail: 'Consolidé MAG-A & MAG-B',
+        statusText: '78 % encaissé',
+        statusTone: 'success',
+        cardTone: 'success',
+        icon: 'cash'
+      },
+      {
+        id: 'kpi-pretes',
+        label: 'Commandes prêtes',
+        value: '12',
+        detail: '7 MAG-A · 5 MAG-B',
+        statusText: 'En attente de retrait',
+        statusTone: 'primary',
+        cardTone: 'primary',
+        icon: 'ready'
+      },
+      {
+        id: 'kpi-livraisons',
+        label: 'Livraisons du jour',
+        value: '9',
+        detail: '5 MAG-A · 4 MAG-B',
+        statusText: '5 déjà livrées',
+        statusTone: 'success',
+        cardTone: 'accent',
+        icon: 'delivery'
+      },
+      {
+        id: 'kpi-echeances',
+        label: 'Échéances dues',
+        value: '5',
+        detail: '6 500 MAD à recouvrer',
+        statusText: '1 solde bloqué',
+        statusTone: 'danger',
+        cardTone: 'danger',
+        icon: 'due'
+      },
+      {
+        id: 'kpi-stock',
+        label: 'Alertes stock bas',
+        value: '7',
+        detail: '4 MAG-A · 3 MAG-B',
+        statusText: 'Réassort conseillé',
+        statusTone: 'warning',
+        cardTone: 'warning',
+        icon: 'stock'
+      }
+    ]
+  };
+
+  const ORDERS = [
+    {
+      ref: 'CMD-2026-1048',
+      client: 'Salma Benali',
+      equipment: 'Monture acétate écaille + Verres anti-reflet',
+      storeId: 'MAG-A',
+      storeName: 'Magasin A',
+      totalMad: 2850,
+      dueMad: 0,
+      dueState: 'zero',
+      date: '24/12/2026',
+      status: 'Prête'
+    },
+    {
+      ref: 'CMD-2026-1047',
+      client: 'Youssef El Idrissi',
+      equipment: 'Monture titane + Verres progressifs',
+      storeId: 'MAG-A',
+      storeName: 'Magasin A',
+      totalMad: 4200,
+      dueMad: 2100,
+      dueState: 'blocked',
+      date: '24/12/2026',
+      status: 'Acompte payé'
+    },
+    {
+      ref: 'CMD-2026-1046',
+      client: 'Nadia Tazi',
+      equipment: 'Monture solaire polarisée catégorie 3',
+      storeId: 'MAG-B',
+      storeName: 'Magasin B',
+      totalMad: 1650,
+      dueMad: 0,
+      dueState: 'zero',
+      date: '24/12/2026',
+      status: 'Livrée'
+    },
+    {
+      ref: 'CMD-2026-1045',
+      client: 'Karim Chraibi',
+      equipment: 'Monture métal léger + Verres amincis',
+      storeId: 'MAG-B',
+      storeName: 'Magasin B',
+      totalMad: 3100,
+      dueMad: 1200,
+      dueState: 'pending',
+      date: '23/12/2026',
+      status: 'En atelier'
+    },
+    {
+      ref: 'CMD-2026-1044',
+      client: 'Fatima Zahra Alaoui',
+      equipment: 'Monture acétate + Verres photochromiques',
+      storeId: 'MAG-A',
+      storeName: 'Magasin A',
+      totalMad: 3450,
+      dueMad: 950,
+      dueState: 'pending',
+      date: '23/12/2026',
+      status: 'En atelier'
+    },
+    {
+      ref: 'CMD-2026-1043',
+      client: 'Mehdi Berrada',
+      equipment: 'Monture optique classique + Traitement filtre lumière bleue',
+      storeId: 'MAG-A',
+      storeName: 'Magasin A',
+      totalMad: 1950,
+      dueMad: 0,
+      dueState: 'zero',
+      date: '23/12/2026',
+      status: 'Livrée'
+    },
+    {
+      ref: 'CMD-2026-1042',
+      client: 'Hajar Kettani',
+      equipment: 'Monture percée + Verres organiques traités',
+      storeId: 'MAG-B',
+      storeName: 'Magasin B',
+      totalMad: 2700,
+      dueMad: 0,
+      dueState: 'zero',
+      date: '22/12/2026',
+      status: 'Prête'
+    },
+    {
+      ref: 'CMD-2026-1041',
+      client: 'Omar Sefrioui',
+      equipment: 'Pack 2e paire solaire + Monture sport',
+      storeId: 'MAG-B',
+      storeName: 'Magasin B',
+      totalMad: 2250,
+      dueMad: 950,
+      dueState: 'pending',
+      date: '22/12/2026',
+      status: 'Acompte payé'
+    }
+  ];
+
+  function formatMad(amount) {
+    return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
+  }
+
+  window.OPTIGEST_DATA = {
+    MODULES: MODULES,
+    STORES: STORES,
+    KPI_BY_STORE: KPI_BY_STORE,
+    SALES_SERIES: {
+      labels14: SALES_LABELS_14D,
+      'MAG-A': SALES_MAG_A_14D,
+      'MAG-B': SALES_MAG_B_14D,
+      'ALL': SALES_ALL_14D
+    },
+    ORDERS: ORDERS,
+    formatMad: formatMad
+  };
+})();
