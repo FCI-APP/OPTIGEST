@@ -76,12 +76,10 @@ OPTIGEST/
 
 ---
 
-## Aperçu local
+## Déploiement (procédure identique à FCI & GA — sans PowerShell)
 
-Aucune étape de build ni dépendance externe n'est requise en Phase 1 :
+- **Application en ligne (GitHub Pages)** : `https://fci-app.github.io/OPTIGEST/` (déploiement automatique à chaque `push` sur `main`, `build_type: legacy`, dossier racine `/`).
+- **Base de données & Auth (Firebase `optigest-app`, forfait Spark)** :
+  1. Dans la **Console Firebase → Authentication → Settings → Authorized domains**, vérifier que `fci-app.github.io` est autorisé.
+  2. Dans la **Console Firebase → Firestore Database → Rules**, copier-coller [firestore.rules](firestore.rules) et cliquer sur **Publier**.
 
-```bash
-python3 -m http.server 8080
-```
-
-Ouvrir ensuite `http://localhost:8080` dans un navigateur.
