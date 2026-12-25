@@ -1,0 +1,11 @@
+# Secrets & configuration locale (ne jamais committer)
+.env
+.env.*
+!.env.example
+js/config.local.js
+
+# Outils & système
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
