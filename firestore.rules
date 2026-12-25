@@ -1,0 +1,163 @@
+rules_version = '2';
+
+// ============================================================================
+// OPTIGEST v3.0 — Règles de sécurité Cloud Firestore (Plan Spark)
+// Isolation stricte par opticien (tenant_id) et par magasin (store_id)
+// Convention des documents :
+//   - profiles/{uid}               -> { tenant_id, role, full_name, ... }
+//   - user_stores/{uid}_{store_id} -> { user_id, tenant_id, store_id, role }
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function profilePath() {
+      return /databases/$(database)/documents/profiles/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(profilePath());
+    }
+
+    function userProfile() {
+      return get(profilePath()).data;
+    }
+
+    function userStorePath(storeId) {
+      return /databases/$(database)/documents/user_stores/$(request.auth.uid + '_' + storeId);
+    }
+
+    function belongsToTenant(tenantId) {
+      return hasProfile() && userProfile().tenant_id == tenantId;
+    }
+
+    function isTenantAdmin(tenantId) {
+      return belongsToTenant(tenantId)
+        && userProfile().role in ['owner', 'admin'];
+    }
+
+    function hasStoreAccess(tenantId, storeId) {
+      return isTenantAdmin(tenantId)
+        || (
+          belongsToTenant(tenantId)
+          && exists(userStorePath(storeId))
+          && get(userStorePath(storeId)).data.user_id == request.auth.uid
+          && get(userStorePath(storeId)).data.tenant_id == tenantId
+          && get(userStorePath(storeId)).data.store_id == storeId
+        );
+    }
+
+    // ------------------------------------------------------------------------
+    // 1. Collections de structure multi-enseignes & multi-magasins
+    // ------------------------------------------------------------------------
+
+    match /tenants/{tenantId} {
+      allow read: if belongsToTenant(tenantId);
+      allow update: if isTenantAdmin(tenantId);
+      allow create, delete: if false;
+    }
+
+    match /stores/{storeId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, storeId);
+      allow create: if isTenantAdmin(request.resource.data.tenant_id);
+      allow update, delete: if isTenantAdmin(resource.data.tenant_id);
+    }
+
+    match /profiles/{uid} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid
+        || isTenantAdmin(resource.data.tenant_id)
+      );
+      allow update: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && request.resource.data.role == resource.data.role;
+      allow create, delete: if false;
+    }
+
+    match /user_stores/{docId} {
+      allow read: if isSignedIn() && (
+        resource.data.user_id == request.auth.uid
+        || isTenantAdmin(resource.data.tenant_id)
+      );
+      allow create: if isTenantAdmin(request.resource.data.tenant_id);
+      allow update, delete: if isTenantAdmin(resource.data.tenant_id);
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. Collections métier OPTIGEST (tenant_id + store_id obligatoires)
+    // ------------------------------------------------------------------------
+
+    match /clients/{clientId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /prescriptions/{prescriptionId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /products/{productId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /orders/{orderId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /payments/{paymentId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /deliveries/{deliveryId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /reminders/{reminderId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    // Tout autre chemin est refusé par défaut
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

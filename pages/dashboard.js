@@ -43,24 +43,38 @@
 
   function renderDashboard(container, state, handlers) {
     var data = window.OPTIGEST_DATA;
+    var storesList = (state.stores && state.stores.length > 0) ? state.stores : data.STORES;
     var activeStore =
-      data.STORES.find(function (s) {
+      storesList.find(function (s) {
         return s.id === state.storeId;
-      }) || data.STORES[0];
+      }) || storesList[0];
 
-    var kpis = data.KPI_BY_STORE[state.storeId] || data.KPI_BY_STORE['MAG-A'];
-    var fullLabels = data.SALES_SERIES.labels14;
-    var fullValues = data.SALES_SERIES[state.storeId] || data.SALES_SERIES['MAG-A'];
+    var isLive = Boolean(state.liveData && !state.demoMode);
+    var kpis = isLive
+      ? state.liveData.kpis
+      : (data.KPI_BY_STORE[state.storeId] || data.KPI_BY_STORE['MAG-A']);
+
     var periodDays = state.chartPeriod === '14j' ? 14 : 7;
-    var chartLabels = fullLabels.slice(fullLabels.length - periodDays);
-    var chartValues = fullValues.slice(fullValues.length - periodDays);
+    var chartLabels;
+    var chartValues;
+    if (isLive) {
+      chartLabels = state.liveData.chartLabels;
+      chartValues = state.liveData.chartValues;
+    } else {
+      var fullLabels = data.SALES_SERIES.labels14;
+      var fullValues = data.SALES_SERIES[state.storeId] || data.SALES_SERIES['MAG-A'];
+      chartLabels = fullLabels.slice(fullLabels.length - periodDays);
+      chartValues = fullValues.slice(fullValues.length - periodDays);
+    }
+
     var periodTotal = chartValues.reduce(function (acc, val) {
       return acc + val;
     }, 0);
 
+    var sourceOrders = isLive ? state.liveData.orders : data.ORDERS;
     var searchTerm = (state.searchQuery || '').trim().toLowerCase();
-    var filteredOrders = data.ORDERS.filter(function (order) {
-      var matchStore = state.storeId === 'ALL' || order.storeId === state.storeId;
+    var filteredOrders = sourceOrders.filter(function (order) {
+      var matchStore = isLive || state.storeId === 'ALL' || order.storeId === state.storeId;
       var matchStatus = state.orderStatusFilter === 'Tous' || order.status === state.orderStatusFilter;
       var matchSearch =
         !searchTerm ||

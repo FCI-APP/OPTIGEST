@@ -357,6 +357,64 @@
   background: var(--color-button-hover);
 }
 
+.btn--sm {
+  height: 32px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+/* ---------- Formulaire de connexion Firebase Auth ---------- */
+.auth-card {
+  max-width: 440px;
+  margin-top: 32px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+  margin-top: 8px;
+}
+
+.auth-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-form__field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.auth-form__field input {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.auth-form__field input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  background: var(--color-surface);
+}
+
+.auth-card__error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 /* ---------- Bandeau d'information Phase 1 ---------- */
 .scope-notice {
   display: flex;

@@ -1,7 +1,7 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Phase 1
-   Contrôleur UI principal (navigation 10 modules, store_id, recherche démo,
-   statut réseau, tiroir Agent IA). Aucun appel réseau ni base de données.
+   OPTIGEST v3.0 — Contrôleur UI principal
+   - Navigation 10 modules V1, sélecteur store_id, recherche rapide, réseau, IA
+   - Intégration 100 % Firebase (Auth + Cloud Firestore) lorsque DEMO_MODE=false
    ========================================================================== */
 
 (function () {
@@ -9,8 +9,17 @@
 
   var data = window.OPTIGEST_DATA;
   var pages = window.OPTIGEST_PAGES;
+  var fb = window.OPTIGEST_FIREBASE;
 
   var state = {
+    demoMode: fb ? fb.isDemoMode() : true,
+    user: null,
+    tenantId: null,
+    role: null,
+    stores: data.STORES,
+    liveData: null,
+    authLoading: false,
+    authError: '',
     activeModuleId: 'dashboard',
     storeId: 'MAG-A',
     chartPeriod: '7j',
@@ -31,6 +40,7 @@
     searchClearBtn: document.getElementById('quick-search-clear'),
     networkPill: document.getElementById('network-status'),
     networkText: document.getElementById('network-status-text'),
+    logoutBtn: document.getElementById('logout-btn'),
     mainContent: document.getElementById('main-content'),
     aiFab: document.getElementById('ai-fab'),
     aiDrawer: document.getElementById('ai-drawer'),
@@ -63,10 +73,21 @@
     if (!elements.storeSelector) {
       return;
     }
-    elements.storeSelector.innerHTML = data.STORES.map(function (store) {
-      return '<option value="' + store.id + '">' + store.name + '</option>';
-    }).join('');
+    var list = state.stores && state.stores.length > 0 ? state.stores : data.STORES;
+    elements.storeSelector.innerHTML = list
+      .map(function (store) {
+        return '<option value="' + store.id + '">' + store.name + '</option>';
+      })
+      .join('');
+
+    var hasCurrent = list.some(function (s) {
+      return s.id === state.storeId;
+    });
+    if (!hasCurrent && list.length > 0) {
+      state.storeId = list[0].id;
+    }
     elements.storeSelector.value = state.storeId;
+    elements.storeSelector.disabled = !state.demoMode && !state.user;
   }
 
   function renderSidebarNav() {
@@ -75,10 +96,11 @@
     }
     elements.sidebarNav.innerHTML = data.MODULES.map(function (mod) {
       var isActive = mod.id === state.activeModuleId;
+      var tagText = mod.status === 'demo' ? (state.demoMode ? 'Démo' : 'Actif') : (mod.id === 'ai-agent' ? 'Ph. 8' : 'Suiv.');
       var tagHtml =
         mod.status === 'demo'
-          ? '<span class="nav-item__tag nav-item__tag--demo">Démo</span>'
-          : '<span class="nav-item__tag nav-item__tag--next">' + (mod.id === 'ai-agent' ? 'Ph. 8' : 'Suiv.') + '</span>';
+          ? '<span class="nav-item__tag nav-item__tag--demo">' + tagText + '</span>'
+          : '<span class="nav-item__tag nav-item__tag--next">' + tagText + '</span>';
 
       return (
         '<li>' +
@@ -109,8 +131,83 @@
     });
   }
 
+  function renderAuthScreen() {
+    if (!elements.mainContent) {
+      return;
+    }
+    var errHtml = state.authError
+      ? '<p class="auth-card__error" role="alert">' + state.authError + '</p>'
+      : '';
+
+    elements.mainContent.innerHTML =
+      '<section class="shell-card auth-card" aria-labelledby="auth-heading">' +
+      '<span class="shell-card__module-code">Firebase Auth · optigest-app</span>' +
+      '<h1 class="shell-card__heading" id="auth-heading">Connexion OPTIGEST</h1>' +
+      '<p class="shell-card__desc">Connectez-vous avec votre compte magasin pour accéder aux données isolées de votre enseigne.</p>' +
+      errHtml +
+      '<form id="firebase-login-form" class="auth-form">' +
+      '<div class="auth-form__field">' +
+      '<label for="login-email">Email professionnel</label>' +
+      '<input type="email" id="login-email" required autocomplete="username" placeholder="opticien@magasin.ma">' +
+      '</div>' +
+      '<div class="auth-form__field">' +
+      '<label for="login-password">Mot de passe</label>' +
+      '<input type="password" id="login-password" required autocomplete="current-password" placeholder="••••••••">' +
+      '</div>' +
+      '<button type="submit" class="btn btn--primary" ' +
+      (state.authLoading ? 'disabled' : '') +
+      '>' +
+      (state.authLoading ? 'Connexion...' : 'Se connecter') +
+      '</button>' +
+      '</form>' +
+      '</section>';
+
+    var form = document.getElementById('firebase-login-form');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var email = document.getElementById('login-email').value.trim();
+        var password = document.getElementById('login-password').value;
+        state.authLoading = true;
+        state.authError = '';
+        renderAuthScreen();
+
+        fb.signInWithEmail(email, password)
+          .catch(function (err) {
+            state.authLoading = false;
+            state.authError = err && err.message ? err.message : 'Identifiants invalides.';
+            renderAuthScreen();
+          });
+      });
+    }
+  }
+
+  function refreshLiveDashboard() {
+    if (state.demoMode || !state.user || !state.tenantId || !fb) {
+      return Promise.resolve();
+    }
+    var days = state.chartPeriod === '14j' ? 14 : 7;
+    return fb
+      .fetchDashboardData(state.tenantId, state.storeId, days, state.stores)
+      .then(function (liveData) {
+        state.liveData = liveData;
+      })
+      .catch(function (err) {
+        showToast('Erreur Firestore : ' + (err && err.message ? err.message : 'accès refusé'));
+      });
+  }
+
   function renderMainView() {
     if (!elements.mainContent) {
+      return;
+    }
+
+    if (elements.logoutBtn) {
+      elements.logoutBtn.hidden = state.demoMode || !state.user;
+    }
+
+    if (!state.demoMode && !state.user) {
+      renderAuthScreen();
       return;
     }
 
@@ -119,13 +216,17 @@
         return m.id === state.activeModuleId;
       }) || data.MODULES[0];
 
-    document.title = 'OPTIGEST v3.0 — ' + currentModule.label + ' (Phase 1)';
+    document.title = 'OPTIGEST v3.0 — ' + currentModule.label;
 
     if (currentModule.id === 'dashboard') {
       pages.renderDashboard(elements.mainContent, state, {
         onChartPeriodChange: function (period) {
           state.chartPeriod = period;
-          renderMainView();
+          if (state.demoMode) {
+            renderMainView();
+          } else {
+            refreshLiveDashboard().then(renderMainView);
+          }
         },
         onStatusFilterChange: function (status) {
           state.orderStatusFilter = status;
@@ -207,13 +308,31 @@
     if (elements.storeSelector) {
       elements.storeSelector.addEventListener('change', function (e) {
         state.storeId = e.target.value;
-        var selected = data.STORES.find(function (s) {
+        var list = state.stores && state.stores.length > 0 ? state.stores : data.STORES;
+        var selected = list.find(function (s) {
           return s.id === state.storeId;
         });
-        renderMainView();
-        if (selected) {
-          showToast('Aperçu démo basculé sur : ' + selected.name);
+        if (state.demoMode) {
+          renderMainView();
+          if (selected) {
+            showToast('Aperçu démo basculé sur : ' + selected.name);
+          }
+        } else {
+          refreshLiveDashboard().then(function () {
+            renderMainView();
+            if (selected) {
+              showToast('Magasin actif : ' + selected.name);
+            }
+          });
         }
+      });
+    }
+
+    if (elements.logoutBtn && fb) {
+      elements.logoutBtn.addEventListener('click', function () {
+        fb.signOut().then(function () {
+          showToast('Déconnexion effectuée.');
+        });
       });
     }
 
@@ -232,7 +351,7 @@
         if (e.key === 'Enter' && state.activeModuleId !== 'dashboard' && state.searchQuery.trim().length > 0) {
           e.preventDefault();
           navigateTo('dashboard');
-          showToast('Filtrage démo appliqué sur le Tableau de bord.');
+          showToast('Filtrage appliqué sur le Tableau de bord.');
         }
       });
     }
@@ -306,7 +425,38 @@
     renderSidebarNav();
     updateNetworkIndicator();
     bindGlobalEvents();
-    renderMainView();
+
+    if (!state.demoMode && fb) {
+      fb.onAuthStateChanged(function (user) {
+        state.authLoading = false;
+        state.user = user || null;
+        if (!user) {
+          state.tenantId = null;
+          state.role = null;
+          state.liveData = null;
+          state.stores = data.STORES;
+          renderStoreOptions();
+          renderMainView();
+          return;
+        }
+        fb.loadUserContext(user.uid)
+          .then(function (ctx) {
+            state.tenantId = ctx.tenantId;
+            state.role = ctx.role;
+            state.stores = ctx.stores.length > 0 ? ctx.stores : data.STORES;
+            state.storeId = state.stores[0].id;
+            renderStoreOptions();
+            return refreshLiveDashboard();
+          })
+          .then(renderMainView)
+          .catch(function (err) {
+            state.authError = err && err.message ? err.message : 'Erreur de chargement du profil.';
+            renderMainView();
+          });
+      });
+    } else {
+      renderMainView();
+    }
   }
 
   init();
