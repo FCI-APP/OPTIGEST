@@ -13,7 +13,7 @@ OPTIGEST/
 ├── index.html               # Squelette applicatif (sidebar, topbar, main, panneau Agent IA)
 ├── README.md                # Documentation de la Phase 1
 ├── assets/
-│   └── logo-optigest.png    # Logo officiel OPTIGEST (déplacé depuis la racine)
+│   └── Logo_OPTIGEST.jpeg    # Logo officiel OPTIGEST (déplacé depuis la racine)
 ├── css/
 │   ├── tokens.css           # Palette « Prisme & Atelier » et couleurs sémantiques
 │   ├── layout.css           # Grille responsive PC magasin / tablette / mobile et panneau IA

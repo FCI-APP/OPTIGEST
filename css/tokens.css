@@ -1,37 +1,51 @@
 /* ==========================================================================
    OPTIGEST v3.0 — Phase 1
-   Identité visuelle « Prisme & Atelier » — Variables CSS & base typographique
+   Palette issue des lunettes du logo OPTIGEST :
+   - Interface bleu ciel (#0EA5E9 / #2660F0 / #E6F4FF)
+   - Écritures orange (#FC7519 / #D95B0A)
+   - Boutons verts (#4CAF79 / #2D9C62)
    ========================================================================== */
 
 :root {
-  /* Palette validée « Prisme & Atelier » */
-  --color-primary: #0F5C6E;
-  --color-primary-dark: #0B4452;
-  --color-primary-darker: #083440;
-  --color-primary-soft: #E6F2F4;
-  --color-primary-border: #C3DFE4;
+  /* Bleu ciel (verre gauche des lunettes du logo) */
+  --color-primary: #0EA5E9;
+  --color-primary-dark: #0284C7;
+  --color-primary-darker: #1B6EF3;
+  --color-primary-soft: #E0F2FE;
+  --color-primary-border: #BAE6FD;
 
-  --color-accent: #D9822B;
-  --color-accent-dark: #B96B1E;
-  --color-accent-soft: #FDF3E7;
+  /* Vert (pont central des lunettes du logo) — boutons */
+  --color-button: #2E9E63;
+  --color-button-hover: #23824F;
+  --color-button-soft: #E8F7EF;
+  --color-button-border: #9EE0BC;
 
-  --color-bg: #F6F9FA;
+  /* Orange (verre droit des lunettes du logo) — écritures & accents */
+  --color-accent: #FC7519;
+  --color-accent-dark: #C95306;
+  --color-accent-soft: #FFF1E6;
+
+  /* Surfaces bleu ciel */
+  --color-bg: #EBF6FF;
   --color-surface: #FFFFFF;
-  --color-surface-subtle: #F1F6F7;
-  --color-text: #102A32;
-  --color-text-secondary: #48646D;
-  --color-text-muted: #6C858D;
-  --color-border: #DCE6E9;
-  --color-border-strong: #C5D5DA;
+  --color-surface-subtle: #DCEEFF;
 
-  /* Couleurs sémantiques validées */
-  --color-success: #15803D;
-  --color-success-bg: #EAF7EE;
-  --color-success-border: #BCE3C9;
+  /* Écritures en orange */
+  --color-text: #C95306;
+  --color-text-secondary: #DF6412;
+  --color-text-muted: #E67E35;
 
-  --color-warning: #D97706;
-  --color-warning-bg: #FEF5E6;
-  --color-warning-border: #F5D59E;
+  --color-border: #C5E3FA;
+  --color-border-strong: #94CCF7;
+
+  /* Couleurs sémantiques */
+  --color-success: #23824F;
+  --color-success-bg: #E8F7EF;
+  --color-success-border: #9EE0BC;
+
+  --color-warning: #EA580C;
+  --color-warning-bg: #FFF1E6;
+  --color-warning-border: #FDBA74;
 
   --color-danger: #B91C1C;
   --color-danger-bg: #FDECEC;
@@ -48,10 +62,10 @@
   --radius-xl: 18px;
   --radius-pill: 999px;
 
-  --shadow-xs: 0 1px 2px rgba(16, 42, 50, 0.05);
-  --shadow-sm: 0 2px 6px rgba(16, 42, 50, 0.06), 0 1px 2px rgba(16, 42, 50, 0.04);
-  --shadow-md: 0 8px 24px rgba(16, 42, 50, 0.09), 0 2px 6px rgba(16, 42, 50, 0.04);
-  --shadow-lg: 0 18px 42px rgba(8, 52, 64, 0.18), 0 4px 12px rgba(16, 42, 50, 0.08);
+  --shadow-xs: 0 1px 2px rgba(14, 116, 179, 0.08);
+  --shadow-sm: 0 2px 8px rgba(14, 116, 179, 0.09), 0 1px 2px rgba(14, 116, 179, 0.05);
+  --shadow-md: 0 8px 24px rgba(14, 116, 179, 0.14), 0 2px 6px rgba(14, 116, 179, 0.06);
+  --shadow-lg: 0 18px 42px rgba(2, 84, 148, 0.22), 0 4px 12px rgba(14, 116, 179, 0.10);
 
   /* Dimensions de structure */
   --sidebar-width: 284px;
@@ -92,12 +106,12 @@ select {
 }
 
 a {
-  color: var(--color-primary);
+  color: var(--color-accent-dark);
   text-decoration: none;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-button);
   outline-offset: 2px;
 }
 
