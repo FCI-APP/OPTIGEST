@@ -20,32 +20,32 @@
   --color-button-soft: #E8F7EF;
   --color-button-border: #9EE0BC;
 
-  /* Orange (verre droit des lunettes du logo) — écritures & accents */
-  --color-accent: #FC7519;
-  --color-accent-dark: #C95306;
-  --color-accent-soft: #FFF1E6;
+  /* Orange (accents discrets) */
+  --color-accent: #D9822B;
+  --color-accent-dark: #B96B1E;
+  --color-accent-soft: #FDF3E7;
 
   /* Surfaces bleu ciel */
   --color-bg: #EBF6FF;
   --color-surface: #FFFFFF;
   --color-surface-subtle: #DCEEFF;
 
-  /* Écritures en orange */
-  --color-text: #C95306;
-  --color-text-secondary: #DF6412;
-  --color-text-muted: #E67E35;
+  /* Écritures (couleur précédente conservée) */
+  --color-text: #102A32;
+  --color-text-secondary: #48646D;
+  --color-text-muted: #6C858D;
 
   --color-border: #C5E3FA;
   --color-border-strong: #94CCF7;
 
   /* Couleurs sémantiques */
-  --color-success: #23824F;
-  --color-success-bg: #E8F7EF;
-  --color-success-border: #9EE0BC;
+  --color-success: #15803D;
+  --color-success-bg: #EAF7EE;
+  --color-success-border: #BCE3C9;
 
-  --color-warning: #EA580C;
-  --color-warning-bg: #FFF1E6;
-  --color-warning-border: #FDBA74;
+  --color-warning: #D97706;
+  --color-warning-bg: #FEF5E6;
+  --color-warning-border: #F5D59E;
 
   --color-danger: #B91C1C;
   --color-danger-bg: #FDECEC;

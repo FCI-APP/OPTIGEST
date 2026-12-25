@@ -365,7 +365,7 @@
       dueMad: 2100,
       dueState: 'blocked',
       date: '24/12/2026',
-      status: 'Acompte payé'
+      status: 'Avance payée'
     },
     {
       ref: 'CMD-2026-1046',
@@ -437,7 +437,7 @@
       dueMad: 950,
       dueState: 'pending',
       date: '22/12/2026',
-      status: 'Acompte payé'
+      status: 'Avance payée'
     }
   ];
 

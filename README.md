@@ -63,7 +63,7 @@ OPTIGEST/
 - **Module 01 — Tableau de bord démo** :
   - 6 cartes KPI (*Ventes du jour*, *Encaissements*, *Commandes prêtes*, *Livraisons du jour*, *Échéances dues*, *Alertes stock bas*)
   - Graphique d'évolution des ventes en MAD (7 jours / 14 jours)
-  - Tableau des commandes récentes avec filtres de statut (*Prête*, *En atelier*, *Livrée*, *Acompte payé*)
+  - Tableau des commandes récentes avec filtres de statut (*Prête*, *En atelier*, *Livrée*, *Avance payée*)
   - Raccourcis rapides (*+ Nouvelle Commande*, *Nouveau client*, *Agent IA*)
 - Bouton flottant **Agent IA** ouvrant/fermant un panneau latéral coquille précisant l'activation du **Mode Hybride** (Google Gemini + garde-fou sans diagnostic médical + `ai_logs`) en **Phase 8**.
 
