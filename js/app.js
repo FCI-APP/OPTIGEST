@@ -203,7 +203,9 @@
     }
 
     if (elements.logoutBtn) {
-      elements.logoutBtn.hidden = state.demoMode || !state.user;
+      var hideLogout = state.demoMode || !state.user;
+      elements.logoutBtn.hidden = hideLogout;
+      elements.logoutBtn.style.display = hideLogout ? 'none' : '';
     }
 
     if (!state.demoMode && !state.user) {

@@ -23,17 +23,26 @@
     REMINDERS: 'reminders'
   };
 
+  const firebaseConfig = {
+    apiKey: 'AIzaSyDyhjJXdgd8zpvn1lmPqvNTZqdUbNgS9pU',
+    authDomain: 'optigest-app.firebaseapp.com',
+    projectId: 'optigest-app',
+    storageBucket: 'optigest-app.firebasestorage.app',
+    messagingSenderId: '357946322183',
+    appId: '1:357946322183:web:7b012d4332c5686f6369a2'
+  };
+
   var rawConfig = window.OPTIGEST_CONFIG || {};
-  var fbConfig = rawConfig.firebaseConfig || {};
+  var activeConfig = Object.assign({}, firebaseConfig, rawConfig.firebaseConfig || {});
   var hasFirebaseConfig = Boolean(
-    typeof fbConfig.apiKey === 'string' &&
-      fbConfig.apiKey.trim() &&
-      typeof fbConfig.projectId === 'string' &&
-      fbConfig.projectId.trim()
+    typeof activeConfig.apiKey === 'string' &&
+      activeConfig.apiKey.trim() &&
+      typeof activeConfig.projectId === 'string' &&
+      activeConfig.projectId.trim()
   );
 
-  // Dès que la config Firebase est présente, DEMO_MODE est désactivé (false),
-  // sauf si DEMO_MODE: true est explicitement demandé.
+  // DEMO_MODE désactivé dès que la configuration Firebase est active
+  // (sauf si DEMO_MODE: true est explicitement forcé pour tests locaux).
   var DEMO_MODE = !hasFirebaseConfig || rawConfig.DEMO_MODE === true;
 
   var appInstance = null;
@@ -52,7 +61,7 @@
     }
     appInstance = window.firebase.apps && window.firebase.apps.length > 0
       ? window.firebase.app()
-      : window.firebase.initializeApp(fbConfig);
+      : window.firebase.initializeApp(activeConfig);
     authInstance = window.firebase.auth();
     dbInstance = window.firebase.firestore();
     return true;
