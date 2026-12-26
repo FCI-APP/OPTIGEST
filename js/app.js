@@ -11,11 +11,15 @@
   var pages = window.OPTIGEST_PAGES;
   var fb = window.OPTIGEST_FIREBASE;
 
+  var bypassAuth = fb ? fb.isBypassAuth() : true;
+
   var state = {
+    bypassAuth: bypassAuth,
     demoMode: fb ? fb.isDemoMode() : true,
-    user: null,
-    tenantId: null,
-    role: null,
+    user: bypassAuth && fb ? fb.DEV_PROFILE : null,
+    tenantId: bypassAuth && fb ? fb.DEV_PROFILE.tenant_id : null,
+    role: bypassAuth && fb ? fb.DEV_PROFILE.role : null,
+    status: bypassAuth ? 'active' : null,
     stores: data.STORES,
     liveData: null,
     authLoading: false,
@@ -203,13 +207,25 @@
     }
 
     if (elements.logoutBtn) {
-      var hideLogout = state.demoMode || !state.user;
+      var hideLogout = state.bypassAuth || state.demoMode || !state.user;
       elements.logoutBtn.hidden = hideLogout;
       elements.logoutBtn.style.display = hideLogout ? 'none' : '';
     }
 
-    if (!state.demoMode && !state.user) {
+    if (!state.bypassAuth && !state.demoMode && !state.user) {
       renderAuthScreen();
+      return;
+    }
+
+    if (!state.bypassAuth && (state.status === 'pending' || state.status === 'suspended')) {
+      elements.mainContent.innerHTML =
+        '<section class="shell-card" aria-labelledby="account-status-heading">' +
+        '<span class="shell-card__module-code">Accès restreint</span>' +
+        '<h1 class="shell-card__heading" id="account-status-heading">' +
+        (state.status === 'pending' ? 'Compte en attente de validation' : 'Compte suspendu') +
+        '</h1>' +
+        '<p class="shell-card__desc">Veuillez contacter le Super Admin OPTIGEST pour activer votre accès.</p>' +
+        '</section>';
       return;
     }
 
@@ -428,13 +444,14 @@
     updateNetworkIndicator();
     bindGlobalEvents();
 
-    if (!state.demoMode && fb) {
+    if (!state.bypassAuth && !state.demoMode && fb) {
       fb.onAuthStateChanged(function (user) {
         state.authLoading = false;
         state.user = user || null;
         if (!user) {
           state.tenantId = null;
           state.role = null;
+          state.status = null;
           state.liveData = null;
           state.stores = data.STORES;
           renderStoreOptions();
@@ -445,6 +462,7 @@
           .then(function (ctx) {
             state.tenantId = ctx.tenantId;
             state.role = ctx.role;
+            state.status = ctx.status || 'active';
             state.stores = ctx.stores.length > 0 ? ctx.stores : data.STORES;
             state.storeId = state.stores[0].id;
             renderStoreOptions();

@@ -1,13 +1,18 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Client 100 % Firebase (Auth + Cloud Firestore, Plan Spark)
-   - Lit window.OPTIGEST_CONFIG (sans jamais exposer de clé secrète).
-   - Désactive automatiquement DEMO_MODE dès que la config Firebase est présente
-     (sauf si DEMO_MODE: true est explicitement forcé).
-   - Gère les 11 collections Firestore avec filtrage strict tenant_id / store_id.
+   OPTIGEST v3.0 — Client Firebase & Mode Développement sans connexion
+   - Passer DEV_MODE_BYPASS_AUTH à false à la fin du projet pour réactiver
+     Firebase Auth, Cloud Firestore et le contrôle multi-tenant / Super Admin.
+   - Tant que DEV_MODE_BYPASS_AUTH === true :
+     * Aucun appel bloquant à Firebase Auth (identitytoolkit) ni Firestore.
+     * Profil local actif (super_admin, tenant_id: "demo-tenant", status: "active").
+     * Couche de données temporaire sur localStorage (CRUD complet sans erreur réseau).
    ========================================================================== */
 
 (function () {
   'use strict';
+
+  // >>> PASSER À false À LA FIN POUR RÉACTIVER AUTH + FIRESTORE + SÉCURITÉ <<<
+  const DEV_MODE_BYPASS_AUTH = true;
 
   var COLLECTIONS = {
     TENANTS: 'tenants',
@@ -41,16 +46,95 @@
       activeConfig.projectId.trim()
   );
 
-  // DEMO_MODE désactivé dès que la configuration Firebase est active
-  // (sauf si DEMO_MODE: true est explicitement forcé pour tests locaux).
-  var DEMO_MODE = !hasFirebaseConfig || rawConfig.DEMO_MODE === true;
+  var DEMO_MODE = DEV_MODE_BYPASS_AUTH || !hasFirebaseConfig || rawConfig.DEMO_MODE === true;
+
+  var DEV_PROFILE = {
+    uid: 'dev-super-admin',
+    email: 'dev@optigest.local',
+    full_name: 'Super Admin (Dev)',
+    role: 'super_admin',
+    tenant_id: 'demo-tenant',
+    store_id: 'MAG-A',
+    status: 'active'
+  };
+
+  var LS_PREFIX = 'optigest_dev_v1_';
 
   var appInstance = null;
   var authInstance = null;
   var dbInstance = null;
 
+  // ==========================================================================
+  // COUCHE LOCALSTORAGE TEMPORAIRE (DEV_MODE_BYPASS_AUTH === true)
+  // ==========================================================================
+
+  function readLocalCollection(collectionName) {
+    try {
+      var raw = window.localStorage.getItem(LS_PREFIX + collectionName);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeLocalCollection(collectionName, items) {
+    try {
+      window.localStorage.setItem(LS_PREFIX + collectionName, JSON.stringify(items || []));
+    } catch (e) {
+      // Ignore quota / private browsing errors
+    }
+  }
+
+  function generateLocalId(prefix) {
+    return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function createLocalRecord(collectionName, record) {
+    var items = readLocalCollection(collectionName);
+    var nowIso = new Date().toISOString();
+    var newItem = Object.assign(
+      {
+        id: generateLocalId(collectionName.slice(0, 3)),
+        tenant_id: DEV_PROFILE.tenant_id,
+        store_id: DEV_PROFILE.store_id,
+        created_at: nowIso,
+        updated_at: nowIso
+      },
+      record || {}
+    );
+    items.unshift(newItem);
+    writeLocalCollection(collectionName, items);
+    return Promise.resolve(newItem);
+  }
+
+  function updateLocalRecord(collectionName, id, patch) {
+    var items = readLocalCollection(collectionName);
+    var updated = null;
+    var next = items.map(function (item) {
+      if (item.id === id) {
+        updated = Object.assign({}, item, patch, { updated_at: new Date().toISOString() });
+        return updated;
+      }
+      return item;
+    });
+    writeLocalCollection(collectionName, next);
+    return Promise.resolve(updated);
+  }
+
+  function deleteLocalRecord(collectionName, id) {
+    var items = readLocalCollection(collectionName).filter(function (item) {
+      return item.id !== id;
+    });
+    writeLocalCollection(collectionName, items);
+    return Promise.resolve(true);
+  }
+
+  // ==========================================================================
+  // INITIALISATION FIREBASE (ACTIVE UNIQUEMENT SI !DEV_MODE_BYPASS_AUTH)
+  // ==========================================================================
+
   function ensureInitialized() {
-    if (DEMO_MODE) {
+    if (DEV_MODE_BYPASS_AUTH || DEMO_MODE) {
       return false;
     }
     if (appInstance && authInstance && dbInstance) {
@@ -67,19 +151,37 @@
     return true;
   }
 
+  function isBypassAuth() {
+    return DEV_MODE_BYPASS_AUTH === true;
+  }
+
   function isDemoMode() {
     return DEMO_MODE;
   }
 
   function getAuth() {
+    if (DEV_MODE_BYPASS_AUTH) {
+      return null;
+    }
     return ensureInitialized() ? authInstance : null;
   }
 
   function getDb() {
+    if (DEV_MODE_BYPASS_AUTH) {
+      return null;
+    }
     return ensureInitialized() ? dbInstance : null;
   }
 
   function onAuthStateChanged(callback) {
+    if (DEV_MODE_BYPASS_AUTH) {
+      callback({
+        uid: DEV_PROFILE.uid,
+        email: DEV_PROFILE.email,
+        displayName: DEV_PROFILE.full_name
+      });
+      return function () {};
+    }
     var auth = getAuth();
     if (!auth) {
       callback(null);
@@ -89,14 +191,20 @@
   }
 
   function signInWithEmail(email, password) {
+    if (DEV_MODE_BYPASS_AUTH) {
+      return Promise.resolve({ user: DEV_PROFILE });
+    }
     var auth = getAuth();
     if (!auth) {
-      return Promise.reject(new Error('Firebase Auth non initialisé (DEMO_MODE actif).'));
+      return Promise.reject(new Error('Firebase Auth non initialisé.'));
     }
     return auth.signInWithEmailAndPassword(email, password);
   }
 
   function signOut() {
+    if (DEV_MODE_BYPASS_AUTH) {
+      return Promise.resolve();
+    }
     var auth = getAuth();
     if (!auth) {
       return Promise.resolve();
@@ -104,10 +212,23 @@
     return auth.signOut();
   }
 
-  /**
-   * Charge le profil utilisateur, ses droits user_stores et ses magasins autorisés.
-   */
   async function loadUserContext(uid) {
+    if (DEV_MODE_BYPASS_AUTH) {
+      var demoStores = (window.OPTIGEST_DATA && window.OPTIGEST_DATA.STORES) || [];
+      return {
+        uid: DEV_PROFILE.uid,
+        tenantId: DEV_PROFILE.tenant_id,
+        role: DEV_PROFILE.role,
+        status: DEV_PROFILE.status,
+        isAdmin: true,
+        fullName: DEV_PROFILE.full_name,
+        allowedStoreIds: demoStores.map(function (s) {
+          return s.id;
+        }),
+        stores: demoStores
+      };
+    }
+
     var db = getDb();
     if (!db || !uid) {
       return null;
@@ -120,7 +241,8 @@
     var profile = profileSnap.data();
     var tenantId = profile.tenant_id;
     var role = profile.role || 'seller';
-    var isAdmin = role === 'owner' || role === 'admin';
+    var status = profile.status || 'active';
+    var isAdmin = role === 'super_admin' || role === 'owner' || role === 'admin';
 
     var userStoresSnap = await db
       .collection(COLLECTIONS.USER_STORES)
@@ -166,6 +288,7 @@
       uid: uid,
       tenantId: tenantId,
       role: role,
+      status: status,
       isAdmin: isAdmin,
       fullName: profile.full_name || '',
       allowedStoreIds: allowedStoreIds,
@@ -173,10 +296,16 @@
     };
   }
 
-  /**
-   * Requête générique filtrée strictement par tenant_id et (si fourni) store_id.
-   */
   async function queryStoreCollection(collectionName, tenantId, storeId) {
+    if (DEV_MODE_BYPASS_AUTH) {
+      var localItems = readLocalCollection(collectionName);
+      return localItems.filter(function (item) {
+        var matchTenant = !tenantId || item.tenant_id === tenantId;
+        var matchStore = !storeId || storeId === 'ALL' || item.store_id === storeId;
+        return matchTenant && matchStore;
+      });
+    }
+
     var db = getDb();
     if (!db || !tenantId) {
       return [];
@@ -212,9 +341,6 @@
     return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
   }
 
-  /**
-   * Alimente le Tableau de bord (Module 01) depuis Firestore en MAD.
-   */
   async function fetchDashboardData(tenantId, storeId, periodDays, storesList) {
     var formatMad = window.OPTIGEST_DATA.formatMad;
     var todayYmd = formatDateYmd(new Date());
@@ -397,9 +523,12 @@
   }
 
   window.OPTIGEST_FIREBASE = {
+    DEV_MODE_BYPASS_AUTH: DEV_MODE_BYPASS_AUTH,
+    DEV_PROFILE: DEV_PROFILE,
     COLLECTIONS: COLLECTIONS,
     DEMO_MODE: DEMO_MODE,
     hasFirebaseConfig: hasFirebaseConfig,
+    isBypassAuth: isBypassAuth,
     isDemoMode: isDemoMode,
     getAuth: getAuth,
     getDb: getDb,
@@ -408,6 +537,13 @@
     signOut: signOut,
     loadUserContext: loadUserContext,
     queryStoreCollection: queryStoreCollection,
-    fetchDashboardData: fetchDashboardData
+    fetchDashboardData: fetchDashboardData,
+    localDb: {
+      getAll: readLocalCollection,
+      saveAll: writeLocalCollection,
+      create: createLocalRecord,
+      update: updateLocalRecord,
+      remove: deleteLocalRecord
+    }
   };
 })();
