@@ -100,11 +100,12 @@
     }
     elements.sidebarNav.innerHTML = data.MODULES.map(function (mod) {
       var isActive = mod.id === state.activeModuleId;
-      var tagText = mod.status === 'demo' ? (state.demoMode ? 'Démo' : 'Actif') : (mod.id === 'ai-agent' ? 'Ph. 8' : 'Suiv.');
       var tagHtml =
         mod.status === 'demo'
-          ? '<span class="nav-item__tag nav-item__tag--demo">' + tagText + '</span>'
-          : '<span class="nav-item__tag nav-item__tag--next">' + tagText + '</span>';
+          ? '<span class="nav-item__tag nav-item__tag--demo">' + (state.demoMode ? 'Démo' : 'Actif') + '</span>'
+          : mod.status === 'active'
+          ? '<span class="nav-item__tag nav-item__tag--active">Actif</span>'
+          : '<span class="nav-item__tag nav-item__tag--next">' + (mod.id === 'ai-agent' ? 'Ph. 8' : 'Suiv.') + '</span>';
 
       return (
         '<li>' +
@@ -251,11 +252,27 @@
           renderMainView();
         },
         onQuickShortcut: function (targetModuleId, noticeText) {
+          if (targetModuleId === 'clients' && pages.openNewClientModal) {
+            pages.openNewClientModal();
+          }
           navigateTo(targetModuleId);
-          showToast(noticeText);
+          if (noticeText && targetModuleId !== 'clients') {
+            showToast(noticeText);
+          }
         },
         onOpenAiDrawer: function () {
           setAiDrawer(true);
+        }
+      });
+    } else if (currentModule.id === 'clients' && pages.renderClientsPage) {
+      pages.renderClientsPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        },
+        onOpenClientFile: function (clientId) {
+          state.selectedClientId = clientId;
+          navigateTo('client-file');
+          showToast('Ouverture de la fiche client (Module 03 en cours de préparation).');
         }
       });
     } else {
@@ -360,13 +377,13 @@
         if (elements.searchClearBtn) {
           elements.searchClearBtn.classList.toggle('is-visible', state.searchQuery.length > 0);
         }
-        if (state.activeModuleId === 'dashboard') {
+        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients') {
           renderMainView();
         }
       });
 
       elements.searchInput.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' && state.activeModuleId !== 'dashboard' && state.searchQuery.trim().length > 0) {
+        if (e.key === 'Enter' && state.activeModuleId !== 'dashboard' && state.activeModuleId !== 'clients' && state.searchQuery.trim().length > 0) {
           e.preventDefault();
           navigateTo('dashboard');
           showToast('Filtrage appliqué sur le Tableau de bord.');
@@ -382,7 +399,7 @@
           elements.searchInput.focus();
         }
         elements.searchClearBtn.classList.remove('is-visible');
-        if (state.activeModuleId === 'dashboard') {
+        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients') {
           renderMainView();
         }
       });

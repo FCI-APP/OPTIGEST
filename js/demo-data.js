@@ -34,9 +34,9 @@
       id: 'clients',
       code: 'Module 02',
       label: 'Gestion des clients',
-      status: 'next',
+      status: 'active',
       icon: ICONS.clients,
-      plannedPhase: 'Phase suivante',
+      plannedPhase: 'Module 02 actif (stockage local)',
       description: 'Répertoire clients multi-magasins avec recherche, création de dossiers et historique commercial.'
     },
     {
@@ -441,6 +441,129 @@
     }
   ];
 
+  var CLIENTS = [
+    {
+      id: 'cli_001',
+      code: 'CLI-2026-0101',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      full_name: 'Salma Benali',
+      phone: '06 61 24 18 90',
+      email: 'salma.benali@exemple.ma',
+      city: 'Casablanca',
+      address: 'Bd Bir Anzarane, Maarif',
+      last_visit: '2026-12-24',
+      orders_count: 3,
+      balance_due_mad: 0,
+      notes: 'Préfère les montures acétate légères.'
+    },
+    {
+      id: 'cli_002',
+      code: 'CLI-2026-0102',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      full_name: 'Youssef El Idrissi',
+      phone: '06 63 45 77 12',
+      email: 'y.elidrissi@exemple.ma',
+      city: 'Casablanca',
+      address: 'Rue Jura, Maarif',
+      last_visit: '2026-12-24',
+      orders_count: 2,
+      balance_due_mad: 2100,
+      notes: 'Règlement en 2 tranches convenu en magasin.'
+    },
+    {
+      id: 'cli_003',
+      code: 'CLI-2026-0103',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      full_name: 'Nadia Tazi',
+      phone: '06 70 11 32 45',
+      email: 'nadia.tazi@exemple.ma',
+      city: 'Rabat',
+      address: 'Av. Fal Ould Oumeir, Agdal',
+      last_visit: '2026-12-24',
+      orders_count: 1,
+      balance_due_mad: 0,
+      notes: 'Client solaires polarisées.'
+    },
+    {
+      id: 'cli_004',
+      code: 'CLI-2026-0104',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      full_name: 'Karim Chraibi',
+      phone: '06 61 98 54 20',
+      email: 'k.chraibi@exemple.ma',
+      city: 'Rabat',
+      address: 'Av. de France, Agdal',
+      last_visit: '2026-12-23',
+      orders_count: 2,
+      balance_due_mad: 1200,
+      notes: 'En attente de montage atelier.'
+    },
+    {
+      id: 'cli_005',
+      code: 'CLI-2026-0105',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      full_name: 'Fatima Zahra Alaoui',
+      phone: '06 68 33 09 14',
+      email: 'fz.alaoui@exemple.ma',
+      city: 'Casablanca',
+      address: 'Quartier Racine',
+      last_visit: '2026-12-23',
+      orders_count: 4,
+      balance_due_mad: 950,
+      notes: 'Client fidèle depuis 2024.'
+    },
+    {
+      id: 'cli_006',
+      code: 'CLI-2026-0106',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      full_name: 'Mehdi Berrada',
+      phone: '06 62 71 88 05',
+      email: 'm.berrada@exemple.ma',
+      city: 'Casablanca',
+      address: 'Bd d’Anfa',
+      last_visit: '2026-12-23',
+      orders_count: 1,
+      balance_due_mad: 0,
+      notes: ''
+    },
+    {
+      id: 'cli_007',
+      code: 'CLI-2026-0107',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      full_name: 'Hajar Kettani',
+      phone: '06 65 40 22 19',
+      email: 'h.kettani@exemple.ma',
+      city: 'Rabat',
+      address: 'Quartier Hassan',
+      last_visit: '2026-12-22',
+      orders_count: 2,
+      balance_due_mad: 0,
+      notes: 'Prévenir par WhatsApp dès réception.'
+    },
+    {
+      id: 'cli_008',
+      code: 'CLI-2026-0108',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      full_name: 'Omar Sefrioui',
+      phone: '06 60 89 43 71',
+      email: 'o.sefrioui@exemple.ma',
+      city: 'Salé',
+      address: 'Av. Mohammed V',
+      last_visit: '2026-12-22',
+      orders_count: 1,
+      balance_due_mad: 950,
+      notes: 'Pack 2e paire solaire.'
+    }
+  ];
+
   function formatMad(amount) {
     return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
   }
@@ -456,6 +579,7 @@
       'ALL': SALES_ALL_14D
     },
     ORDERS: ORDERS,
+    CLIENTS: CLIENTS,
     formatMad: formatMad
   };
 })();
