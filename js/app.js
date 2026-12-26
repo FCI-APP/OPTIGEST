@@ -44,6 +44,7 @@
     searchClearBtn: document.getElementById('quick-search-clear'),
     networkPill: document.getElementById('network-status'),
     networkText: document.getElementById('network-status-text'),
+    refreshBtn: document.getElementById('refresh-app-btn'),
     logoutBtn: document.getElementById('logout-btn'),
     mainContent: document.getElementById('main-content'),
     aiFab: document.getElementById('ai-fab'),
@@ -295,6 +296,11 @@
       return;
     }
     state.activeModuleId = moduleId;
+    if (window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#' + moduleId);
+    } else {
+      window.location.hash = moduleId;
+    }
     renderSidebarNav();
     renderMainView();
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -359,6 +365,24 @@
               showToast('Magasin actif : ' + selected.name);
             }
           });
+        }
+      });
+    }
+
+    if (elements.refreshBtn) {
+      elements.refreshBtn.addEventListener('click', function () {
+        elements.refreshBtn.disabled = true;
+        showToast('Actualisation depuis GitHub en cours...');
+        var targetUrl = window.location.pathname + '?sync=' + Date.now() + '#' + state.activeModuleId;
+        if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
+          window
+            .fetch(window.location.pathname + '?sync=' + Date.now(), { cache: 'no-store' })
+            .catch(function () {})
+            .finally(function () {
+              window.location.replace(targetUrl);
+            });
+        } else {
+          window.location.replace(targetUrl);
         }
       });
     }
@@ -456,6 +480,10 @@
   }
 
   function init() {
+    var hashId = (window.location.hash || '').replace(/^#/, '');
+    if (hashId && data.MODULES.some(function (m) { return m.id === hashId; })) {
+      state.activeModuleId = hashId;
+    }
     renderStoreOptions();
     renderSidebarNav();
     updateNetworkIndicator();
