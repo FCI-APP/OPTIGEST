@@ -106,7 +106,13 @@
       return o.client === selectedClient.full_name;
     });
 
-    var clientPrescriptions = (data.PRESCRIPTIONS || []).filter(function (p) {
+    var storedPrescriptions = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) : [];
+    var allPrescriptions =
+      storedPrescriptions && storedPrescriptions.length > 0
+        ? storedPrescriptions
+        : (data.PRESCRIPTIONS || []);
+
+    var clientPrescriptions = allPrescriptions.filter(function (p) {
       return p.client_id === selectedClient.id || p.client_name === selectedClient.full_name;
     });
 

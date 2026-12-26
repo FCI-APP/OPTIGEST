@@ -52,9 +52,9 @@
       id: 'prescriptions',
       code: 'Module 04',
       label: 'Prescriptions',
-      status: 'next',
+      status: 'active',
       icon: ICONS.prescriptions,
-      plannedPhase: 'Phase suivante',
+      plannedPhase: 'Module 04 actif (stockage local)',
       description: 'Archivage structuré des ordonnances optiques fournies par le client, sans aucun diagnostic médical.'
     },
     {

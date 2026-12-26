@@ -284,6 +284,16 @@
           navigateTo('clients');
         }
       });
+    } else if (currentModule.id === 'prescriptions' && pages.renderPrescriptionsPage) {
+      pages.renderPrescriptionsPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        },
+        onOpenClientFile: function (clientId) {
+          state.selectedClientId = clientId;
+          navigateTo('client-file');
+        }
+      });
     } else {
       pages.renderModuleShell(elements.mainContent, currentModule, state, {
         onNavigate: function (targetModuleId) {
@@ -409,13 +419,19 @@
         if (elements.searchClearBtn) {
           elements.searchClearBtn.classList.toggle('is-visible', state.searchQuery.length > 0);
         }
-        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients') {
+        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients' || state.activeModuleId === 'prescriptions') {
           renderMainView();
         }
       });
 
       elements.searchInput.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' && state.activeModuleId !== 'dashboard' && state.activeModuleId !== 'clients' && state.searchQuery.trim().length > 0) {
+        if (
+          e.key === 'Enter' &&
+          state.activeModuleId !== 'dashboard' &&
+          state.activeModuleId !== 'clients' &&
+          state.activeModuleId !== 'prescriptions' &&
+          state.searchQuery.trim().length > 0
+        ) {
           e.preventDefault();
           navigateTo('dashboard');
           showToast('Filtrage appliqué sur le Tableau de bord.');
@@ -431,7 +447,7 @@
           elements.searchInput.focus();
         }
         elements.searchClearBtn.classList.remove('is-visible');
-        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients') {
+        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients' || state.activeModuleId === 'prescriptions') {
           renderMainView();
         }
       });
