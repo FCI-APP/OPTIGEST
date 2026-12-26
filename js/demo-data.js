@@ -43,9 +43,9 @@
       id: 'client-file',
       code: 'Module 03',
       label: 'Fiche client',
-      status: 'next',
+      status: 'active',
       icon: ICONS.clientFile,
-      plannedPhase: 'Phase suivante',
+      plannedPhase: 'Module 03 actif (stockage local)',
       description: 'Vue détaillée d’un client : coordonnées, historique des équipements, commandes et règlements.'
     },
     {
@@ -564,6 +564,126 @@
     }
   ];
 
+  var PRESCRIPTIONS = [
+    {
+      id: 'prs_001',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      client_id: 'cli_001',
+      client_name: 'Salma Benali',
+      prescriber_name: 'Dr. M. Benjelloun (Externe)',
+      prescription_date: '2026-12-18',
+      od_sphere: '-1.50',
+      od_cylinder: '-0.50',
+      od_axis: '90°',
+      od_addition: '—',
+      og_sphere: '-1.25',
+      og_cylinder: '-0.25',
+      og_axis: '85°',
+      og_addition: '—',
+      pupillary_distance: '62 mm'
+    },
+    {
+      id: 'prs_002',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      client_id: 'cli_002',
+      client_name: 'Youssef El Idrissi',
+      prescriber_name: 'Dr. K. Bennani (Externe)',
+      prescription_date: '2026-12-20',
+      od_sphere: '+1.25',
+      od_cylinder: '-0.75',
+      od_axis: '180°',
+      od_addition: '+2.00',
+      og_sphere: '+1.50',
+      og_cylinder: '-0.50',
+      og_axis: '175°',
+      og_addition: '+2.00',
+      pupillary_distance: '64 mm'
+    },
+    {
+      id: 'prs_003',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      client_id: 'cli_004',
+      client_name: 'Karim Chraibi',
+      prescriber_name: 'Dr. S. Lahlou (Externe)',
+      prescription_date: '2026-12-19',
+      od_sphere: '-2.25',
+      od_cylinder: '0.00',
+      od_axis: '—',
+      od_addition: '—',
+      og_sphere: '-2.00',
+      og_cylinder: '-0.50',
+      og_axis: '10°',
+      og_addition: '—',
+      pupillary_distance: '63 mm'
+    }
+  ];
+
+  var PAYMENTS = [
+    {
+      id: 'pay_001',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      client_id: 'cli_001',
+      client_name: 'Salma Benali',
+      order_ref: 'CMD-2026-1048',
+      amount_mad: 2850,
+      payment_method: 'TPE',
+      paid_at: '2026-12-24',
+      status: 'Encaissé'
+    },
+    {
+      id: 'pay_002',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      client_id: 'cli_002',
+      client_name: 'Youssef El Idrissi',
+      order_ref: 'CMD-2026-1047',
+      amount_mad: 2100,
+      payment_method: 'Espèces',
+      paid_at: '2026-12-24',
+      status: 'Encaissé'
+    },
+    {
+      id: 'pay_003',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      client_id: 'cli_003',
+      client_name: 'Nadia Tazi',
+      order_ref: 'CMD-2026-1046',
+      amount_mad: 1650,
+      payment_method: 'TPE',
+      paid_at: '2026-12-24',
+      status: 'Encaissé'
+    },
+    {
+      id: 'pay_004',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      client_id: 'cli_004',
+      client_name: 'Karim Chraibi',
+      order_ref: 'CMD-2026-1045',
+      amount_mad: 1900,
+      payment_method: 'Virement',
+      paid_at: '2026-12-23',
+      status: 'Encaissé'
+    },
+    {
+      id: 'pay_005',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      client_id: 'cli_005',
+      client_name: 'Fatima Zahra Alaoui',
+      order_ref: 'CMD-2026-1044',
+      amount_mad: 2500,
+      payment_method: 'Espèces',
+      paid_at: '2026-12-23',
+      status: 'Encaissé'
+    }
+  ];
+
   function formatMad(amount) {
     return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
   }
@@ -580,6 +700,8 @@
     },
     ORDERS: ORDERS,
     CLIENTS: CLIENTS,
+    PRESCRIPTIONS: PRESCRIPTIONS,
+    PAYMENTS: PAYMENTS,
     formatMad: formatMad
   };
 })();

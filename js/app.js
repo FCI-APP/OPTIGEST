@@ -273,7 +273,15 @@
         onOpenClientFile: function (clientId) {
           state.selectedClientId = clientId;
           navigateTo('client-file');
-          showToast('Ouverture de la fiche client (Module 03 en cours de préparation).');
+        }
+      });
+    } else if (currentModule.id === 'client-file' && pages.renderClientFilePage) {
+      pages.renderClientFilePage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        },
+        onBackToClients: function () {
+          navigateTo('clients');
         }
       });
     } else {
