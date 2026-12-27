@@ -245,8 +245,8 @@
       '</span>' +
       '</div>' +
       '<div class="chart-legend">' +
-      '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:var(--color-primary);"></span>Ventes journalières (MAD)</span>' +
-      '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:var(--color-accent);"></span>Jour en cours</span>' +
+      '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:#FC7519;"></span>Ventes journalières (MAD)</span>' +
+      '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:#2E9E63;"></span>Jour en cours</span>' +
       '</div>' +
       '</div>' +
       '<div class="chart-container" id="sales-chart-container"></div>' +

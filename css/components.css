@@ -348,25 +348,25 @@
 }
 
 .btn--secondary {
-  background: var(--color-button-soft);
-  color: var(--color-button-hover);
-  border-color: var(--color-button-border);
+  background: #FC7519;
+  color: #FFFFFF;
+  border-color: #FC7519;
 }
 
 .btn--secondary:hover {
-  background: var(--color-button);
-  border-color: var(--color-button);
+  background: #D95B0A;
+  border-color: #D95B0A;
   color: #FFFFFF;
 }
 
 .btn--accent {
-  background: var(--color-button);
+  background: #FC7519;
   color: #FFFFFF;
   box-shadow: var(--shadow-xs);
 }
 
 .btn--accent:hover {
-  background: var(--color-button-hover);
+  background: #D95B0A;
 }
 
 .btn--sm {
@@ -412,7 +412,7 @@
 
 .auth-form__field input:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: #FC7519;
   background: var(--color-surface);
 }
 
@@ -437,8 +437,8 @@
   padding: 11px 16px;
   margin-bottom: 20px;
   border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  border: 1px solid var(--color-primary-border);
+  background: #FFF7ED;
+  border: 1px solid #FDBA74;
   color: var(--color-text);
   font-size: 12.5px;
 }
@@ -456,8 +456,8 @@
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   background: #FFFFFF;
-  border: 1px solid var(--color-primary-border);
-  color: var(--color-text);
+  border: 1px solid #FDBA74;
+  color: #C95306;
   font-weight: 600;
 }
 
@@ -507,8 +507,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
+  background: #FFF1E6;
+  color: #FC7519;
 }
 
 .kpi-card--success .kpi-card__icon {
@@ -565,7 +565,7 @@
 }
 
 .kpi-card__status--primary {
-  color: var(--color-primary);
+  color: #FC7519;
 }
 
 /* ---------- Cartes de section (Graphique & Tableau) ---------- */
@@ -775,7 +775,7 @@
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--color-primary-dark);
+  color: #C95306;
 }
 
 .data-table__client {
@@ -843,9 +843,9 @@
 }
 
 .status-badge--prete {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-dark);
-  border: 1px solid var(--color-primary-border);
+  background: #FFF1E6;
+  color: #C95306;
+  border: 1px solid #FDBA74;
 }
 
 .status-badge--atelier {
@@ -893,7 +893,7 @@
 }
 
 .roadmap-strip__tag--later {
-  color: var(--color-primary);
+  color: #FC7519;
 }
 
 .roadmap-strip__desc {
@@ -1365,7 +1365,7 @@
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #38BDF8 0%, #0EA5E9 100%);
+  background: #FC7519;
   color: #FFFFFF;
   font-size: 20px;
   font-weight: 800;

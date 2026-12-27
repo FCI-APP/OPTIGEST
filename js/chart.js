@@ -123,9 +123,9 @@
           '" r="' +
           (isLast ? '5.5' : '4.2') +
           '" fill="' +
-          (isLast ? '#FC7519' : '#FFFFFF') +
+          (isLast ? '#2E9E63' : '#FFFFFF') +
           '" stroke="' +
-          (isLast ? '#FFFFFF' : '#0EA5E9') +
+          (isLast ? '#FFFFFF' : '#FC7519') +
           '" stroke-width="2.5"/>' +
           '</g>'
         );
@@ -145,8 +145,8 @@
       '<linearGradient id="' +
       gradientId +
       '" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.28"/>' +
-      '<stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.02"/>' +
+      '<stop offset="0%" stop-color="#FC7519" stop-opacity="0.26"/>' +
+      '<stop offset="100%" stop-color="#FC7519" stop-opacity="0.02"/>' +
       '</linearGradient>' +
       '</defs>' +
       gridLinesHtml +
@@ -157,7 +157,7 @@
       ')"/>' +
       '<path d="' +
       linePath +
-      '" fill="none" stroke="#0EA5E9" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '" fill="none" stroke="#FC7519" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>' +
       xLabelsHtml +
       nodesHtml +
       '</svg>' +
