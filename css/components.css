@@ -31,10 +31,11 @@
 }
 
 .nav-item.is-active {
-  background: #FFFFFF;
-  color: var(--color-text);
+  background: #FC7519;
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #FFFFFF;
   font-weight: 700;
-  box-shadow: 0 3px 10px rgba(2, 84, 148, 0.18);
+  box-shadow: 0 4px 12px rgba(185, 80, 10, 0.28);
 }
 
 .nav-item__icon {
@@ -45,7 +46,7 @@
 }
 
 .nav-item.is-active .nav-item__icon {
-  color: var(--color-button);
+  color: #FFFFFF;
   opacity: 1;
 }
 
