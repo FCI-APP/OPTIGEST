@@ -20,8 +20,14 @@
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.09);
+  background: #FC7519;
+  border-color: rgba(255, 255, 255, 0.35);
   color: #FFFFFF;
+}
+
+.nav-item:hover .nav-item__icon {
+  color: #FFFFFF;
+  opacity: 1;
 }
 
 .nav-item.is-active {

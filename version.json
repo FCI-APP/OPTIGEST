@@ -1,15 +1,15 @@
 {
-  "version": "20261227-4",
-  "updated_at": "2026-12-27T14:46:00Z",
+  "version": "20261227-5",
+  "updated_at": "2026-12-27T14:55:00Z",
   "modules_active": [
-    "dashboard",
-    "clients",
-    "client-file",
     "prescriptions",
-    "inventory",
+    "client-file",
+    "clients",
     "orders",
+    "inventory",
+    "deliveries",
     "payments",
     "accounting",
-    "deliveries"
+    "dashboard"
   ]
 }

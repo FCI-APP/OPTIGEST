@@ -22,40 +22,40 @@
 
   const MODULES = [
     {
-      id: 'dashboard',
-      code: 'Module 01',
-      label: 'Tableau de bord',
-      status: 'demo',
-      icon: ICONS.dashboard,
-      plannedPhase: 'Phase 1 (Mode démo actif)',
-      description: 'Vue synthétique des indicateurs du magasin actif, évolution des ventes en MAD et suivi des commandes récentes.'
-    },
-    {
-      id: 'clients',
-      code: 'Module 02',
-      label: 'Gestion des clients',
-      status: 'active',
-      icon: ICONS.clients,
-      plannedPhase: 'Module 02 actif (stockage local)',
-      description: 'Répertoire clients multi-magasins avec recherche, création de dossiers et historique commercial.'
-    },
-    {
-      id: 'client-file',
-      code: 'Module 03',
-      label: 'Fiche client',
-      status: 'active',
-      icon: ICONS.clientFile,
-      plannedPhase: 'Module 03 actif (stockage local)',
-      description: 'Vue détaillée d’un client : coordonnées, historique des équipements, commandes et règlements.'
-    },
-    {
       id: 'prescriptions',
-      code: 'Module 04',
+      code: 'Module 01',
       label: 'Prescriptions',
       status: 'active',
       icon: ICONS.prescriptions,
-      plannedPhase: 'Module 04 actif (stockage local)',
+      plannedPhase: 'Module actif (stockage local)',
       description: 'Archivage structuré des ordonnances optiques fournies par le client, sans aucun diagnostic médical.'
+    },
+    {
+      id: 'client-file',
+      code: 'Module 02',
+      label: 'Fiche client',
+      status: 'active',
+      icon: ICONS.clientFile,
+      plannedPhase: 'Module actif (stockage local)',
+      description: 'Vue détaillée d’un client : coordonnées, historique des équipements, commandes et règlements.'
+    },
+    {
+      id: 'clients',
+      code: 'Module 03',
+      label: 'Gestion des clients',
+      status: 'active',
+      icon: ICONS.clients,
+      plannedPhase: 'Module actif (stockage local)',
+      description: 'Répertoire clients multi-magasins avec recherche, création de dossiers et historique commercial.'
+    },
+    {
+      id: 'orders',
+      code: 'Module 04',
+      label: 'Commandes',
+      status: 'active',
+      icon: ICONS.orders,
+      plannedPhase: 'Module actif (stockage local)',
+      description: 'Création et suivi de bout en bout des commandes optiques (avance payée, atelier, prête, livrée).'
     },
     {
       id: 'inventory',
@@ -63,17 +63,17 @@
       label: 'Produits et stock',
       status: 'active',
       icon: ICONS.inventory,
-      plannedPhase: 'Module 05 actif (stockage local)',
+      plannedPhase: 'Module actif (stockage local)',
       description: 'Catalogue montures, verres et accessoires, mouvements d’atelier et seuils d’alerte par magasin.'
     },
     {
-      id: 'orders',
+      id: 'deliveries',
       code: 'Module 06',
-      label: 'Commandes',
+      label: 'Livraisons',
       status: 'active',
-      icon: ICONS.orders,
-      plannedPhase: 'Module 06 actif (stockage local)',
-      description: 'Création et suivi de bout en bout des commandes optiques (avance payée, atelier, prête, livrée).'
+      icon: ICONS.deliveries,
+      plannedPhase: 'Module actif (stockage local)',
+      description: 'Planification des retraits en magasin, remises clients et contrôle qualité avant livraison.'
     },
     {
       id: 'payments',
@@ -81,30 +81,30 @@
       label: 'Paiements et factures',
       status: 'active',
       icon: ICONS.payments,
-      plannedPhase: 'Module 07 actif (stockage local)',
+      plannedPhase: 'Module actif (stockage local)',
       description: 'Encaissements en MAD, gestion des échéances, factures et contrôle des soldes dus.'
     },
     {
       id: 'accounting',
-      code: 'Trésorerie',
+      code: 'Module 08',
       label: 'Comptabilité & Trésorerie',
       status: 'active',
       icon: ICONS.payments,
-      plannedPhase: 'Module Trésorerie actif (stockage local)',
+      plannedPhase: 'Module actif (stockage local)',
       description: 'Suivi comptable journalier, mensuel et annuel : encaissements clients, dettes, paiements fournisseurs et solde net.'
     },
     {
-      id: 'deliveries',
-      code: 'Module 08',
-      label: 'Livraisons',
-      status: 'active',
-      icon: ICONS.deliveries,
-      plannedPhase: 'Module 08 actif (stockage local)',
-      description: 'Planification des retraits en magasin, remises clients et contrôle qualité avant livraison.'
+      id: 'dashboard',
+      code: 'Module 09',
+      label: 'Tableau de bord',
+      status: 'demo',
+      icon: ICONS.dashboard,
+      plannedPhase: 'Phase 1 (Mode démo actif)',
+      description: 'Vue synthétique des indicateurs du magasin actif, évolution des ventes en MAD et suivi des commandes récentes.'
     },
     {
       id: 'reminders',
-      code: 'Module 09',
+      code: 'Module 10',
       label: 'Rappels WhatsApp & SMS',
       status: 'next',
       icon: ICONS.reminders,
@@ -113,7 +113,7 @@
     },
     {
       id: 'ai-agent',
-      code: 'Module 10',
+      code: 'Module 11',
       label: 'Agent Opticien IA',
       status: 'next',
       icon: ICONS.aiAgent,
