@@ -255,9 +255,11 @@
         onQuickShortcut: function (targetModuleId, noticeText) {
           if (targetModuleId === 'clients' && pages.openNewClientModal) {
             pages.openNewClientModal();
+          } else if (targetModuleId === 'orders' && pages.openNewOrderModal) {
+            pages.openNewOrderModal();
           }
           navigateTo(targetModuleId);
-          if (noticeText && targetModuleId !== 'clients') {
+          if (noticeText && targetModuleId !== 'clients' && targetModuleId !== 'orders') {
             showToast(noticeText);
           }
         },
@@ -296,6 +298,24 @@
       });
     } else if (currentModule.id === 'inventory' && pages.renderInventoryPage) {
       pages.renderInventoryPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
+    } else if (currentModule.id === 'orders' && pages.renderOrdersPage) {
+      pages.renderOrdersPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
+    } else if (currentModule.id === 'payments' && pages.renderPaymentsPage) {
+      pages.renderPaymentsPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
+    } else if (currentModule.id === 'deliveries' && pages.renderDeliveriesPage) {
+      pages.renderDeliveriesPage(elements.mainContent, state, {
         onNotify: function (msg) {
           showToast(msg);
         }
@@ -502,18 +522,15 @@
       });
     }
 
+    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'deliveries'];
+
     if (elements.searchInput) {
       elements.searchInput.addEventListener('input', function (e) {
         state.searchQuery = e.target.value;
         if (elements.searchClearBtn) {
           elements.searchClearBtn.classList.toggle('is-visible', state.searchQuery.length > 0);
         }
-        if (
-          state.activeModuleId === 'dashboard' ||
-          state.activeModuleId === 'clients' ||
-          state.activeModuleId === 'prescriptions' ||
-          state.activeModuleId === 'inventory'
-        ) {
+        if (searchableModules.indexOf(state.activeModuleId) !== -1) {
           renderMainView();
         }
       });
@@ -521,10 +538,7 @@
       elements.searchInput.addEventListener('keydown', function (e) {
         if (
           e.key === 'Enter' &&
-          state.activeModuleId !== 'dashboard' &&
-          state.activeModuleId !== 'clients' &&
-          state.activeModuleId !== 'prescriptions' &&
-          state.activeModuleId !== 'inventory' &&
+          searchableModules.indexOf(state.activeModuleId) === -1 &&
           state.searchQuery.trim().length > 0
         ) {
           e.preventDefault();
@@ -542,12 +556,7 @@
           elements.searchInput.focus();
         }
         elements.searchClearBtn.classList.remove('is-visible');
-        if (
-          state.activeModuleId === 'dashboard' ||
-          state.activeModuleId === 'clients' ||
-          state.activeModuleId === 'prescriptions' ||
-          state.activeModuleId === 'inventory'
-        ) {
+        if (searchableModules.indexOf(state.activeModuleId) !== -1) {
           renderMainView();
         }
       });

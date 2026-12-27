@@ -70,27 +70,27 @@
       id: 'orders',
       code: 'Module 06',
       label: 'Commandes',
-      status: 'next',
+      status: 'active',
       icon: ICONS.orders,
-      plannedPhase: 'Phase suivante',
-      description: 'Création et suivi de bout en bout des commandes optiques (acompte, atelier, prête, livrée).'
+      plannedPhase: 'Module 06 actif (stockage local)',
+      description: 'Création et suivi de bout en bout des commandes optiques (avance payée, atelier, prête, livrée).'
     },
     {
       id: 'payments',
       code: 'Module 07',
       label: 'Paiements et factures',
-      status: 'next',
+      status: 'active',
       icon: ICONS.payments,
-      plannedPhase: 'Phase suivante',
+      plannedPhase: 'Module 07 actif (stockage local)',
       description: 'Encaissements en MAD, gestion des échéances, factures et contrôle des soldes dus.'
     },
     {
       id: 'deliveries',
       code: 'Module 08',
       label: 'Livraisons',
-      status: 'next',
+      status: 'active',
       icon: ICONS.deliveries,
-      plannedPhase: 'Phase suivante',
+      plannedPhase: 'Module 08 actif (stockage local)',
       description: 'Planification des retraits en magasin, remises clients et contrôle qualité avant livraison.'
     },
     {
@@ -817,6 +817,74 @@
     }
   ];
 
+  var DELIVERIES = [
+    {
+      id: 'del_001',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      order_ref: 'CMD-2026-1048',
+      client_id: 'cli_001',
+      client_name: 'Salma Benali',
+      equipment_summary: 'Monture acétate écaille + Verres anti-reflet',
+      scheduled_date: '2026-12-27',
+      quality_checked: true,
+      status: 'Prête',
+      notes: 'Ajustage branches vérifié.'
+    },
+    {
+      id: 'del_002',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      order_ref: 'CMD-2026-1044',
+      client_id: 'cli_005',
+      client_name: 'Fatima Zahra Alaoui',
+      equipment_summary: 'Monture acétate + Verres photochromiques',
+      scheduled_date: '2026-12-28',
+      quality_checked: false,
+      status: 'Planifiée',
+      notes: 'En attente de contrôle atelier.'
+    },
+    {
+      id: 'del_003',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      order_ref: 'CMD-2026-1043',
+      client_id: 'cli_006',
+      client_name: 'Mehdi Berrada',
+      equipment_summary: 'Monture optique classique + Traitement filtre lumière bleue',
+      scheduled_date: '2026-12-23',
+      quality_checked: true,
+      status: 'Livrée',
+      notes: 'Remis en main propre avec étui.'
+    },
+    {
+      id: 'del_004',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      order_ref: 'CMD-2026-1046',
+      client_id: 'cli_003',
+      client_name: 'Nadia Tazi',
+      equipment_summary: 'Monture solaire polarisée catégorie 3',
+      scheduled_date: '2026-12-24',
+      quality_checked: true,
+      status: 'Livrée',
+      notes: 'Client satisfait.'
+    },
+    {
+      id: 'del_005',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      order_ref: 'CMD-2026-1042',
+      client_id: 'cli_007',
+      client_name: 'Hajar Kettani',
+      equipment_summary: 'Monture percée + Verres organiques traités',
+      scheduled_date: '2026-12-27',
+      quality_checked: true,
+      status: 'Prête',
+      notes: 'Rappel WhatsApp à envoyer.'
+    }
+  ];
+
   function formatMad(amount) {
     return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
   }
@@ -836,6 +904,7 @@
     PRESCRIPTIONS: PRESCRIPTIONS,
     PAYMENTS: PAYMENTS,
     PRODUCTS: PRODUCTS,
+    DELIVERIES: DELIVERIES,
     formatMad: formatMad
   };
 })();
