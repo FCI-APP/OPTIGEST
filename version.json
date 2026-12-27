@@ -1,0 +1,10 @@
+{
+  "version": "20261227-1",
+  "updated_at": "2026-12-27T07:08:00Z",
+  "modules_active": [
+    "dashboard",
+    "clients",
+    "client-file",
+    "prescriptions"
+  ]
+}

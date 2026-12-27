@@ -387,14 +387,33 @@
       });
     }
 
-    if (elements.refreshBtn) {
-      elements.refreshBtn.addEventListener('click', function () {
-        elements.refreshBtn.disabled = true;
-        showToast('Actualisation depuis GitHub en cours...');
-        var targetUrl = window.location.pathname + '?sync=' + Date.now() + '#' + state.activeModuleId;
+    function getLoadedAppVersion() {
+      var meta = document.querySelector('meta[name="optigest-version"]');
+      return meta ? (meta.getAttribute('content') || '').trim() : '';
+    }
+
+    function performHardSync(versionTag) {
+      var syncParam = (versionTag ? 'v=' + encodeURIComponent(versionTag) + '&' : '') + 'sync=' + Date.now();
+      var targetUrl = window.location.pathname + '?' + syncParam + '#' + state.activeModuleId;
+
+      var clearCachesPromise =
+        window.caches && typeof window.caches.keys === 'function'
+          ? window.caches
+              .keys()
+              .then(function (keys) {
+                return Promise.all(
+                  keys.map(function (k) {
+                    return window.caches.delete(k);
+                  })
+                );
+              })
+              .catch(function () {})
+          : Promise.resolve();
+
+      clearCachesPromise.finally(function () {
         if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
           window
-            .fetch(window.location.pathname + '?sync=' + Date.now(), { cache: 'no-store' })
+            .fetch(window.location.pathname + '?' + syncParam, { cache: 'no-store' })
             .catch(function () {})
             .finally(function () {
               window.location.replace(targetUrl);
@@ -404,6 +423,70 @@
         }
       });
     }
+
+    function checkForAppUpdate(silent) {
+      if (typeof window.fetch !== 'function' || window.location.protocol === 'file:') {
+        return;
+      }
+      var loadedVersion = getLoadedAppVersion();
+      var basePath = window.location.pathname.replace(/[^/]*$/, '');
+      var versionUrl = basePath + 'version.json?t=' + Date.now();
+
+      window
+        .fetch(versionUrl, { cache: 'no-store' })
+        .then(function (res) {
+          return res.ok ? res.json() : null;
+        })
+        .then(function (manifest) {
+          if (!manifest || !manifest.version) {
+            return;
+          }
+          var remoteVersion = String(manifest.version).trim();
+          if (loadedVersion && remoteVersion !== loadedVersion) {
+            var guardKey = 'optigest_synced_version';
+            var alreadyTried = '';
+            try {
+              alreadyTried = window.sessionStorage.getItem(guardKey) || '';
+            } catch (e) {}
+
+            if (alreadyTried !== remoteVersion) {
+              try {
+                window.sessionStorage.setItem(guardKey, remoteVersion);
+              } catch (e) {}
+              if (!silent) {
+                showToast('Nouvelle version détectée (' + remoteVersion + '), mise à jour...');
+              }
+              performHardSync(remoteVersion);
+            }
+          }
+        })
+        .catch(function () {});
+    }
+
+    if (elements.refreshBtn) {
+      elements.refreshBtn.addEventListener('click', function () {
+        elements.refreshBtn.disabled = true;
+        showToast('Actualisation depuis GitHub en cours...');
+        performHardSync('');
+      });
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        checkForAppUpdate(false);
+      }
+    });
+
+    window.addEventListener('pageshow', function (event) {
+      if (event && event.persisted) {
+        checkForAppUpdate(false);
+      }
+    });
+
+    // Vérification légère au démarrage (synchronise PC et téléphone en parallèle)
+    window.setTimeout(function () {
+      checkForAppUpdate(true);
+    }, 1200);
 
     if (elements.logoutBtn && fb) {
       elements.logoutBtn.addEventListener('click', function () {
