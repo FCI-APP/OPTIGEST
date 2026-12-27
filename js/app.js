@@ -294,6 +294,12 @@
           navigateTo('client-file');
         }
       });
+    } else if (currentModule.id === 'inventory' && pages.renderInventoryPage) {
+      pages.renderInventoryPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
     } else {
       pages.renderModuleShell(elements.mainContent, currentModule, state, {
         onNavigate: function (targetModuleId) {
@@ -502,7 +508,12 @@
         if (elements.searchClearBtn) {
           elements.searchClearBtn.classList.toggle('is-visible', state.searchQuery.length > 0);
         }
-        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients' || state.activeModuleId === 'prescriptions') {
+        if (
+          state.activeModuleId === 'dashboard' ||
+          state.activeModuleId === 'clients' ||
+          state.activeModuleId === 'prescriptions' ||
+          state.activeModuleId === 'inventory'
+        ) {
           renderMainView();
         }
       });
@@ -513,6 +524,7 @@
           state.activeModuleId !== 'dashboard' &&
           state.activeModuleId !== 'clients' &&
           state.activeModuleId !== 'prescriptions' &&
+          state.activeModuleId !== 'inventory' &&
           state.searchQuery.trim().length > 0
         ) {
           e.preventDefault();
@@ -530,7 +542,12 @@
           elements.searchInput.focus();
         }
         elements.searchClearBtn.classList.remove('is-visible');
-        if (state.activeModuleId === 'dashboard' || state.activeModuleId === 'clients' || state.activeModuleId === 'prescriptions') {
+        if (
+          state.activeModuleId === 'dashboard' ||
+          state.activeModuleId === 'clients' ||
+          state.activeModuleId === 'prescriptions' ||
+          state.activeModuleId === 'inventory'
+        ) {
           renderMainView();
         }
       });

@@ -1437,3 +1437,76 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---------- Module 05 : Produits et stock ---------- */
+.kpi-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.panel-card__subbar {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+
+.stock-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stock-stepper__btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-button-border);
+  background: var(--color-button-soft);
+  color: var(--color-button-hover);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.stock-stepper__btn:hover:not(:disabled) {
+  background: var(--color-button);
+  border-color: var(--color-button);
+  color: #FFFFFF;
+}
+
+.stock-stepper__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stock-stepper__val {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.status-badge--rupture {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-border);
+}
+
+@media (max-width: 1180px) {
+  .kpi-grid--four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .kpi-grid--four {
+    grid-template-columns: 1fr;
+  }
+
+  .panel-card__subbar {
+    padding: 10px 14px;
+  }
+}

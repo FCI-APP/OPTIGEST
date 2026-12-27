@@ -61,9 +61,9 @@
       id: 'inventory',
       code: 'Module 05',
       label: 'Produits et stock',
-      status: 'next',
+      status: 'active',
       icon: ICONS.inventory,
-      plannedPhase: 'Phase suivante',
+      plannedPhase: 'Module 05 actif (stockage local)',
       description: 'Catalogue montures, verres et accessoires, mouvements d’atelier et seuils d’alerte par magasin.'
     },
     {
@@ -684,6 +684,139 @@
     }
   ];
 
+  var PRODUCTS = [
+    {
+      id: 'prd_001',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      sku: 'MNT-ACE-014',
+      name: 'Monture Acétate Écaille Classic',
+      category: 'Monture',
+      brand: 'Ray-Ban',
+      unit_price_mad: 1450,
+      stock_qty: 8,
+      min_stock_threshold: 3,
+      is_active: true
+    },
+    {
+      id: 'prd_002',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      sku: 'MNT-TIT-009',
+      name: 'Monture Titane Ultra-Légère',
+      category: 'Monture',
+      brand: 'Silhouette',
+      unit_price_mad: 2200,
+      stock_qty: 2,
+      min_stock_threshold: 3,
+      is_active: true
+    },
+    {
+      id: 'prd_003',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      sku: 'VRR-AR-167',
+      name: 'Verre Organique 1.67 Anti-Reflet Bleu',
+      category: 'Verre',
+      brand: 'Essilor',
+      unit_price_mad: 650,
+      stock_qty: 14,
+      min_stock_threshold: 6,
+      is_active: true
+    },
+    {
+      id: 'prd_004',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      sku: 'VRR-PRG-160',
+      name: 'Verre Progressif Indice 1.60',
+      category: 'Verre',
+      brand: 'Zeiss',
+      unit_price_mad: 1800,
+      stock_qty: 2,
+      min_stock_threshold: 4,
+      is_active: true
+    },
+    {
+      id: 'prd_005',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      sku: 'SOL-POL-021',
+      name: 'Solaire Polarisée Catégorie 3 Noir',
+      category: 'Solaire',
+      brand: 'Polaroid',
+      unit_price_mad: 950,
+      stock_qty: 0,
+      min_stock_threshold: 3,
+      is_active: true
+    },
+    {
+      id: 'prd_006',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      sku: 'ACC-ETU-004',
+      name: 'Étui rigide microfibre OPTIGEST',
+      category: 'Accessoire',
+      brand: 'Atelier',
+      unit_price_mad: 90,
+      stock_qty: 3,
+      min_stock_threshold: 5,
+      is_active: true
+    },
+    {
+      id: 'prd_007',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      sku: 'MNT-MET-018',
+      name: 'Monture Métal Doré Fin',
+      category: 'Monture',
+      brand: 'Vogue',
+      unit_price_mad: 1250,
+      stock_qty: 6,
+      min_stock_threshold: 3,
+      is_active: true
+    },
+    {
+      id: 'prd_008',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      sku: 'SOL-AVI-005',
+      name: 'Solaire Aviateur Verre Minéral',
+      category: 'Solaire',
+      brand: 'Ray-Ban',
+      unit_price_mad: 1650,
+      stock_qty: 2,
+      min_stock_threshold: 3,
+      is_active: true
+    },
+    {
+      id: 'prd_009',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      sku: 'LEN-HYD-030',
+      name: 'Boîte 30 Lentilles Journalières Confort',
+      category: 'Lentille',
+      brand: 'Alcon',
+      unit_price_mad: 320,
+      stock_qty: 12,
+      min_stock_threshold: 5,
+      is_active: true
+    },
+    {
+      id: 'prd_010',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      sku: 'ACC-SPR-002',
+      name: 'Spray Nettoyant Anti-Buée 60 ml',
+      category: 'Accessoire',
+      brand: 'Atelier',
+      unit_price_mad: 65,
+      stock_qty: 2,
+      min_stock_threshold: 6,
+      is_active: true
+    }
+  ];
+
   function formatMad(amount) {
     return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
   }
@@ -702,6 +835,7 @@
     CLIENTS: CLIENTS,
     PRESCRIPTIONS: PRESCRIPTIONS,
     PAYMENTS: PAYMENTS,
+    PRODUCTS: PRODUCTS,
     formatMad: formatMad
   };
 })();
