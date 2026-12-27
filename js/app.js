@@ -314,6 +314,12 @@
           showToast(msg);
         }
       });
+    } else if (currentModule.id === 'accounting' && pages.renderAccountingPage) {
+      pages.renderAccountingPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
     } else if (currentModule.id === 'deliveries' && pages.renderDeliveriesPage) {
       pages.renderDeliveriesPage(elements.mainContent, state, {
         onNotify: function (msg) {
@@ -522,7 +528,7 @@
       });
     }
 
-    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'deliveries'];
+    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'accounting', 'deliveries'];
 
     if (elements.searchInput) {
       elements.searchInput.addEventListener('input', function (e) {

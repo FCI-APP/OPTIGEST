@@ -1,6 +1,6 @@
 {
-  "version": "20261227-3",
-  "updated_at": "2026-12-27T14:26:00Z",
+  "version": "20261227-4",
+  "updated_at": "2026-12-27T14:46:00Z",
   "modules_active": [
     "dashboard",
     "clients",
@@ -9,6 +9,7 @@
     "inventory",
     "orders",
     "payments",
+    "accounting",
     "deliveries"
   ]
 }

@@ -85,6 +85,15 @@
       description: 'Encaissements en MAD, gestion des échéances, factures et contrôle des soldes dus.'
     },
     {
+      id: 'accounting',
+      code: 'Trésorerie',
+      label: 'Comptabilité & Trésorerie',
+      status: 'active',
+      icon: ICONS.payments,
+      plannedPhase: 'Module Trésorerie actif (stockage local)',
+      description: 'Suivi comptable journalier, mensuel et annuel : encaissements clients, dettes, paiements fournisseurs et solde net.'
+    },
+    {
       id: 'deliveries',
       code: 'Module 08',
       label: 'Livraisons',
@@ -885,6 +894,32 @@
     }
   ];
 
+  var CLIENT_LEDGER = [
+    { id: 'clg_001', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-27', doc_ref: 'FAC-2026-2008', client_name: 'Salma Benali', total_mad: 2850, received_mad: 2850, payment_method: 'Carte', status: 'Soldé' },
+    { id: 'clg_002', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-27', doc_ref: 'CMD-2026-1047', client_name: 'Youssef El Idrissi', total_mad: 4200, received_mad: 2100, payment_method: 'Espèces', status: 'Partiel' },
+    { id: 'clg_003', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-24', doc_ref: 'FAC-2026-2001', client_name: 'Mehdi Berrada', total_mad: 1950, received_mad: 1950, payment_method: 'Virement', status: 'Soldé' },
+    { id: 'clg_004', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-20', doc_ref: 'CMD-2026-1044', client_name: 'Fatima Zahra Alaoui', total_mad: 3450, received_mad: 2500, payment_method: 'Espèces', status: 'Partiel' },
+    { id: 'clg_005', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-12', doc_ref: 'CMD-2026-1031', client_name: 'Amina Mansouri', total_mad: 1800, received_mad: 0, payment_method: 'Chèque', status: 'Impayé' },
+    { id: 'clg_006', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-11-18', doc_ref: 'FAC-2026-1890', client_name: 'Salma Benali', total_mad: 3100, received_mad: 3100, payment_method: 'Carte', status: 'Soldé' },
+    { id: 'clg_007', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-10-10', doc_ref: 'FAC-2026-1740', client_name: 'Youssef El Idrissi', total_mad: 2600, received_mad: 2600, payment_method: 'Espèces', status: 'Soldé' },
+    { id: 'clg_008', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-12-27', doc_ref: 'FAC-2026-2003', client_name: 'Nadia Tazi', total_mad: 1650, received_mad: 1650, payment_method: 'Carte', status: 'Soldé' },
+    { id: 'clg_009', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-12-23', doc_ref: 'CMD-2026-1045', client_name: 'Karim Chraibi', total_mad: 3100, received_mad: 1900, payment_method: 'Virement', status: 'Partiel' },
+    { id: 'clg_010', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-12-15', doc_ref: 'FAC-2026-1988', client_name: 'Hajar Kettani', total_mad: 2700, received_mad: 2700, payment_method: 'Espèces', status: 'Soldé' },
+    { id: 'clg_011', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-12-08', doc_ref: 'CMD-2026-1041', client_name: 'Omar Sefrioui', total_mad: 2250, received_mad: 1300, payment_method: 'Chèque', status: 'Partiel' },
+    { id: 'clg_012', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-11-22', doc_ref: 'FAC-2026-1910', client_name: 'Nadia Tazi', total_mad: 2400, received_mad: 2400, payment_method: 'Carte', status: 'Soldé' }
+  ];
+
+  var SUPPLIER_LEDGER = [
+    { id: 'sup_001', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-27', supplier_name: 'Essilor Maroc', invoice_ref: 'FRN-ESS-4412', total_mad: 4500, paid_mad: 4500, payment_method: 'Virement', status: 'Payé' },
+    { id: 'sup_002', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-22', supplier_name: 'Luxottica Distribution', invoice_ref: 'FRN-LUX-1190', total_mad: 6800, paid_mad: 3400, payment_method: 'Chèque', status: 'Partiel' },
+    { id: 'sup_003', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-12-14', supplier_name: 'Zeiss Vision Care', invoice_ref: 'FRN-ZEI-0891', total_mad: 3200, paid_mad: 0, payment_method: 'Virement', status: 'À payer' },
+    { id: 'sup_004', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-11-19', supplier_name: 'Essilor Maroc', invoice_ref: 'FRN-ESS-4205', total_mad: 3900, paid_mad: 3900, payment_method: 'Virement', status: 'Payé' },
+    { id: 'sup_005', tenant_id: 'demo-tenant', store_id: 'MAG-A', date: '2026-10-12', supplier_name: 'Safilo Group', invoice_ref: 'FRN-SAF-0318', total_mad: 2800, paid_mad: 2800, payment_method: 'Chèque', status: 'Payé' },
+    { id: 'sup_006', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-12-27', supplier_name: 'Alcon Maroc', invoice_ref: 'FRN-ALC-7712', total_mad: 2100, paid_mad: 2100, payment_method: 'Virement', status: 'Payé' },
+    { id: 'sup_007', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-12-16', supplier_name: 'Luxottica Distribution', invoice_ref: 'FRN-LUX-1155', total_mad: 4900, paid_mad: 2000, payment_method: 'Chèque', status: 'Partiel' },
+    { id: 'sup_008', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-11-20', supplier_name: 'Essilor Maroc', invoice_ref: 'FRN-ESS-4219', total_mad: 3100, paid_mad: 3100, payment_method: 'Virement', status: 'Payé' }
+  ];
+
   function formatMad(amount) {
     return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
   }
@@ -905,6 +940,8 @@
     PAYMENTS: PAYMENTS,
     PRODUCTS: PRODUCTS,
     DELIVERIES: DELIVERIES,
+    CLIENT_LEDGER: CLIENT_LEDGER,
+    SUPPLIER_LEDGER: SUPPLIER_LEDGER,
     formatMad: formatMad
   };
 })();
