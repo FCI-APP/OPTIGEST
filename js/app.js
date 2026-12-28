@@ -337,6 +337,15 @@
           showToast(msg);
         }
       });
+    } else if (currentModule.id === 'ai-agent' && pages.renderAiAgentPage) {
+      pages.renderAiAgentPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        },
+        onNavigate: function (targetModuleId) {
+          navigateTo(targetModuleId);
+        }
+      });
     } else {
       pages.renderModuleShell(elements.mainContent, currentModule, state, {
         onNavigate: function (targetModuleId) {

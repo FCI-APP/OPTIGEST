@@ -113,12 +113,12 @@
     },
     {
       id: 'ai-agent',
-      code: 'Module 11',
+      code: 'Module 12',
       label: 'Agent Opticien IA',
-      status: 'next',
+      status: 'active',
       icon: ICONS.aiAgent,
-      plannedPhase: 'Phase 8 (Mode Hybride Gemini)',
-      description: 'Assistant d’aide opérationnelle pour l’équipe magasin en Mode Hybride (Google Gemini + garde-fou sans diagnostic médical + ai_logs).'
+      plannedPhase: 'Module actif (Gemini 3.5 Flash Lite + Micro)',
+      description: 'Assistant opticien-lunetier propulsé par Gemini 3.5 Flash Lite avec dictée vocale et transfert vers Rappels WhatsApp & SMS.'
     }
   ];
 

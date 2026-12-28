@@ -1,6 +1,6 @@
 {
-  "version": "20261228-17",
-  "updated_at": "2026-12-28T15:10:00Z",
+  "version": "20261228-18",
+  "updated_at": "2026-12-28T16:30:00Z",
   "modules_active": [
     "prescriptions",
     "clients",
@@ -11,6 +11,7 @@
     "accounting",
     "bdd",
     "dashboard",
-    "reminders"
+    "reminders",
+    "ai-agent"
   ]
 }
