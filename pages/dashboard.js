@@ -219,7 +219,7 @@
       '<div class="page-header">' +
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
-      '<h1 class="page-title" id="dashboard-heading">Tableau de bord</h1>' +
+      '<h1 class="page-title" id="dashboard-heading">Analyse &amp; Pilotage</h1>' +
       '<span class="demo-badge">Mode Démo · Phase 1</span>' +
       '</div>' +
       '<p class="page-subtitle">Magasin actif : <strong>' +

@@ -49,6 +49,7 @@
     topbarClearBtn: document.getElementById('topbar-clear-btn'),
     topbarDownloadInvoiceBtn: document.getElementById('topbar-download-invoice-btn'),
     topbarPrintInvoiceBtn: document.getElementById('topbar-print-invoice-btn'),
+    topbarDownloadWordBtn: document.getElementById('topbar-download-word-btn'),
     logoutBtn: document.getElementById('logout-btn'),
     mainContent: document.getElementById('main-content'),
     aiFab: document.getElementById('ai-fab'),
@@ -320,6 +321,12 @@
       });
     } else if (currentModule.id === 'deliveries' && pages.renderDeliveriesPage) {
       pages.renderDeliveriesPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
+    } else if (currentModule.id === 'bdd' && pages.renderBddPage) {
+      pages.renderBddPage(elements.mainContent, state, {
         onNotify: function (msg) {
           showToast(msg);
         }
@@ -605,6 +612,14 @@
       }
     });
 
+    if (elements.topbarDownloadWordBtn) {
+      elements.topbarDownloadWordBtn.addEventListener('click', function () {
+        if (window.OPTIGEST_WORD && window.OPTIGEST_WORD.downloadActiveSheetWord) {
+          window.OPTIGEST_WORD.downloadActiveSheetWord(state, showToast);
+        }
+      });
+    }
+
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         checkForAppUpdate(false);
@@ -630,7 +645,7 @@
       });
     }
 
-    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'accounting', 'deliveries'];
+    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'accounting', 'deliveries', 'bdd'];
 
     if (elements.searchInput) {
       elements.searchInput.addEventListener('input', function (e) {

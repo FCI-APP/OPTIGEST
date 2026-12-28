@@ -85,9 +85,18 @@
       description: 'Suivi comptable journalier, mensuel et annuel : encaissements clients, dettes, paiements fournisseurs et solde net.'
     },
     {
-      id: 'dashboard',
+      id: 'bdd',
       code: 'Module 09',
-      label: 'Tableau de bord',
+      label: 'Archives & BDD',
+      status: 'active',
+      icon: ICONS.prescriptions,
+      plannedPhase: 'Module actif (stockage local)',
+      description: 'Base de données intégrale de toutes les fiches archivées depuis Prescriptions, avec filtres par période et client.'
+    },
+    {
+      id: 'dashboard',
+      code: 'Module 10',
+      label: 'Analyse & Pilotage',
       status: 'demo',
       icon: ICONS.dashboard,
       plannedPhase: 'Phase 1 (Mode démo actif)',
