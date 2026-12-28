@@ -138,15 +138,34 @@
   function ensureProductsSeeded() {
     var fb = window.OPTIGEST_FIREBASE;
     var data = window.OPTIGEST_DATA;
+    var seeds = data.PRODUCTS || [];
     if (!fb || !fb.localDb) {
-      return (data.PRODUCTS || []).slice();
+      return seeds.slice();
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.PRODUCTS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, data.PRODUCTS || []);
-      return (data.PRODUCTS || []).slice();
+      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, seeds);
+      return seeds.slice();
     }
-    return existing;
+    var seedMap = {};
+    seeds.forEach(function (s) {
+      seedMap[s.id] = s;
+    });
+    var changed = false;
+    var enriched = existing.map(function (p) {
+      if (!p.client_name && seedMap[p.id]) {
+        changed = true;
+        return Object.assign({}, p, {
+          client_name: seedMap[p.id].client_name || '',
+          visit_date: p.visit_date || seedMap[p.id].visit_date || ''
+        });
+      }
+      return p;
+    });
+    if (changed) {
+      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, enriched);
+    }
+    return enriched;
   }
 
   function getStockBadge(qty, threshold) {
@@ -264,7 +283,7 @@
           var qty = Number(p.stock_qty || 0);
           var threshold = Number(p.min_stock_threshold || 3);
           var specsText = [p.brand, p.spec_type, p.material, p.mount_or_range].filter(Boolean).join(' · ');
-          var clientLabel = p.client_name ? p.client_name : 'Stock magasin';
+          var clientLabel = p.client_name || '—';
           var visitDateLabel = p.visit_date && cf ? cf.formatDateFr(p.visit_date) : '—';
           return (
             '<tr>' +
@@ -427,7 +446,7 @@
         '<div class="auth-form__field">' +
         '<label for="inv-client-name">Client (demandeur)</label>' +
         '<select id="inv-client-name">' +
-        '<option value="">-- Stock magasin --</option>' +
+        '<option value="">-- Sélectionner un client --</option>' +
         (cf ? cf.getClientsWithDates(state.storeId).map(function (c) {
           var sel = editingItem && editingItem.client_name === c.full_name ? ' selected' : '';
           return '<option value="' + escapeHtml(c.full_name) + '"' + sel + '>' + escapeHtml(c.full_name) + '</option>';
