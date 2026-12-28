@@ -16,13 +16,16 @@
     'Renouvellement / Contrôle'
   ];
 
+  var SENDER_STORAGE_KEY = 'optigest_reminders_sender_v1';
+
   var localState = {
     channelFilter: 'Tous',
     statusFilter: 'Tous',
     selectedClientKey: '',
     selectedDateYmd: '',
     modalOpen: false,
-    editingId: null
+    editingId: null,
+    smsModalId: null
   };
 
   function escapeHtml(str) {
@@ -39,6 +42,18 @@
     }
     if (ymd.indexOf('/') !== -1) return ymd;
     return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
+  }
+
+  function formatDateTimeFr(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var dd = String(d.getDate()).padStart(2, '0');
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var yyyy = d.getFullYear();
+    var hh = String(d.getHours()).padStart(2, '0');
+    var min = String(d.getMinutes()).padStart(2, '0');
+    return dd + '/' + mm + '/' + yyyy + ' ' + hh + ':' + min;
   }
 
   function todayYmd() {
@@ -69,20 +84,103 @@
     };
   }
 
-  function normalizePhoneDigits(phone) {
-    return String(phone || '').replace(/[^\d+]/g, '');
+  function cleanPhoneNumber(rawPhone) {
+    var cleaned = String(rawPhone || '').replace(/[\s\-\.\(\)]/g, '');
+    if (!cleaned) {
+      return { valid: false, waDigits: '', e164: '' };
+    }
+    if (cleaned.indexOf('00') === 0) {
+      cleaned = '+' + cleaned.slice(2);
+    } else if (cleaned.charAt(0) === '0' && /^0[5-7]\d{8}$/.test(cleaned)) {
+      cleaned = '+212' + cleaned.slice(1);
+    } else if (/^212\d{9}$/.test(cleaned)) {
+      cleaned = '+' + cleaned;
+    } else if (cleaned.charAt(0) !== '+' && /^\d{9,15}$/.test(cleaned)) {
+      cleaned = '+212' + cleaned;
+    }
+    var digitsOnly = cleaned.replace(/\D/g, '');
+    var valid = /^\+\d{9,15}$/.test(cleaned) && digitsOnly.length >= 9;
+    return {
+      valid: valid,
+      waDigits: digitsOnly,
+      e164: valid ? cleaned : ''
+    };
   }
 
-  function formatWhatsAppNumber(phone) {
-    var digits = String(phone || '').replace(/\D/g, '');
-    if (!digits) return '';
-    if (digits.indexOf('00') === 0) {
-      return digits.slice(2);
+  function isMobileOrTablet() {
+    var ua = navigator.userAgent || '';
+    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+      return true;
     }
-    if (digits.charAt(0) === '0' && digits.length === 10) {
-      return '212' + digits.slice(1);
+    if (navigator.maxTouchPoints && navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua)) {
+      return true;
     }
-    return digits;
+    return window.innerWidth <= 768 && 'ontouchstart' in window;
+  }
+
+  function copyToClipboard(text, onDone) {
+    var val = String(text || '');
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(val).then(
+        function () {
+          if (onDone) onDone(true);
+        },
+        function () {
+          fallbackCopy(val, onDone);
+        }
+      );
+      return;
+    }
+    fallbackCopy(val, onDone);
+  }
+
+  function fallbackCopy(val, onDone) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = val;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (onDone) onDone(Boolean(ok));
+    } catch (_err) {
+      if (onDone) onDone(false);
+    }
+  }
+
+  function loadSenderConfigAll() {
+    try {
+      var raw = window.localStorage.getItem(SENDER_STORAGE_KEY);
+      var parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    } catch (_e) {
+      // ignore
+    }
+    return { stores: {}, testMode: false, testPhone: '' };
+  }
+
+  function saveSenderConfigAll(cfg) {
+    try {
+      window.localStorage.setItem(SENDER_STORAGE_KEY, JSON.stringify(cfg));
+    } catch (_e) {
+      // ignore
+    }
+  }
+
+  function getStoreSenderState(storeId) {
+    var cfg = loadSenderConfigAll();
+    var key = storeId && storeId !== 'ALL' ? storeId : 'MAG-A';
+    return {
+      storeKey: key,
+      storePhone: (cfg.stores && cfg.stores[key]) || '',
+      testMode: Boolean(cfg.testMode),
+      testPhone: cfg.testPhone || ''
+    };
   }
 
   function getStatusClass(status) {
@@ -274,7 +372,14 @@
             getStatusClass(r.status) +
             '"><span class="status-badge__dot" aria-hidden="true"></span>' +
             escapeHtml(r.status) +
-            '</span></td>' +
+            '</span>' +
+            (r.sent_at
+              ? '<span class="data-table__equip">Envoyé : ' +
+                escapeHtml(formatDateTimeFr(r.sent_at)) +
+                (r.sender_phone ? ' · Par ' + escapeHtml(r.sender_phone) : '') +
+                '</span>'
+              : '') +
+            '</td>' +
             '<td>' +
             '<div class="table-actions">' +
             '<button type="button" class="btn btn--primary btn--sm" data-rem-wa="' +
@@ -461,6 +566,117 @@
         '</div>'
       : '';
 
+    var senderState = getStoreSenderState(state.storeId);
+    var deviceIsMobile = isMobileOrTablet();
+
+    var senderPanelHtml =
+      '<article class="panel-card" style="margin-bottom:18px;" aria-labelledby="rem-sender-heading">' +
+      '<div class="panel-card__header">' +
+      '<div>' +
+      '<h2 class="panel-card__title" id="rem-sender-heading">Mode d’envoi gratuit (numéro de l’opticien)</h2>' +
+      '<p class="panel-card__subtitle">Envoi direct 100 % gratuit via votre propre numéro (' +
+      escapeHtml(activeStore.shortName || activeStore.name) +
+      ') — Appareil détecté : <strong>' +
+      (deviceIsMobile ? 'Mobile / Tablette' : 'PC (Windows / Bureau)') +
+      '</strong>.</p>' +
+      '</div>' +
+      '<span class="status-badge ' +
+      (senderState.testMode ? 'status-badge--avance' : 'status-badge--livree') +
+      '"><span class="status-badge__dot" aria-hidden="true"></span>' +
+      (senderState.testMode ? 'Mode test actif' : 'Envoi client actif') +
+      '</span>' +
+      '</div>' +
+      '<div class="panel-card__body" style="padding:14px 18px;">' +
+      '<div class="prs-grid prs-grid--3" style="align-items:end;gap:12px;">' +
+      '<div>' +
+      '<label for="rem-sender-phone" class="shell-card__meta-label" style="display:block;margin-bottom:4px;">Numéro de l’opticien (expéditeur — ' +
+      escapeHtml(senderState.storeKey) +
+      ')</label>' +
+      '<div style="display:flex;gap:8px;">' +
+      '<input type="tel" id="rem-sender-phone" class="clients-toolbar__search" style="flex:1;" placeholder="+2126XXXXXXXX" value="' +
+      escapeHtml(senderState.storePhone) +
+      '">' +
+      '<button type="button" class="btn btn--primary btn--sm" id="rem-save-sender">Enregistrer</button>' +
+      '</div>' +
+      '</div>' +
+      '<div>' +
+      '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:0.9rem;margin-bottom:6px;">' +
+      '<input type="checkbox" id="rem-test-mode"' +
+      (senderState.testMode ? ' checked' : '') +
+      '> Mode test (utiliser mon numéro)' +
+      '</label>' +
+      '<input type="tel" id="rem-test-phone" class="clients-toolbar__search" style="width:100%;" placeholder="Mon numéro de test (+2126XXXXXXXX)" value="' +
+      escapeHtml(senderState.testPhone) +
+      '"' +
+      (!senderState.testMode ? ' disabled' : '') +
+      '>' +
+      '</div>' +
+      '<div style="font-size:0.84rem;color:var(--color-text-muted);line-height:1.4;">' +
+      (senderState.testMode
+        ? 'Les tests WhatsApp / SMS seront envoyés vers votre numéro de test sans modifier le numéro enregistré du magasin.'
+        : 'WhatsApp ouvre wa.me avec le message prérempli. Sur PC, le bouton SMS copie le message et ouvre une fenêtre dédiée sans popup Windows.') +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</article>';
+
+    var smsTargetItem = localState.smsModalId
+      ? allReminders.find(function (r) {
+          return r.id === localState.smsModalId;
+        })
+      : null;
+
+    var smsCleaned = smsTargetItem
+      ? cleanPhoneNumber(
+          senderState.testMode && senderState.testPhone ? senderState.testPhone : smsTargetItem.phone
+        )
+      : { valid: false, e164: '' };
+
+    var smsModalHtml = smsTargetItem
+      ? '<div class="modal-backdrop" id="rem-sms-modal-backdrop">' +
+        '<div class="modal-card" id="rem-sms-modal" role="dialog" aria-modal="true" aria-labelledby="rem-sms-modal-title">' +
+        '<div class="modal-card__header">' +
+        '<h2 class="modal-card__title" id="rem-sms-modal-title">Envoi SMS gratuit depuis PC — ' +
+        escapeHtml(smsTargetItem.client_name || 'Client') +
+        '</h2>' +
+        '<button type="button" class="btn btn--ghost btn--sm" id="rem-sms-modal-close" aria-label="Fermer">✕</button>' +
+        '</div>' +
+        '<div class="modal-form" style="display:grid;gap:14px;">' +
+        (senderState.testMode && senderState.testPhone
+          ? '<div class="ai-guardrail-box" role="note"><strong>Mode test actif :</strong> envoi ciblé sur votre numéro de test (<code>' +
+            escapeHtml(smsCleaned.e164) +
+            '</code>) sans écraser la fiche client.</div>'
+          : '') +
+        '<div>' +
+        '<label class="shell-card__meta-label" style="display:block;margin-bottom:4px;">Numéro du client (nettoyé)</label>' +
+        '<div style="display:flex;gap:8px;align-items:center;">' +
+        '<input type="text" id="rem-sms-phone-val" class="clients-toolbar__search" style="flex:1;font-weight:700;" readonly value="' +
+        escapeHtml(smsCleaned.e164 || smsTargetItem.phone || '') +
+        '">' +
+        '<button type="button" class="btn btn--secondary btn--sm" id="rem-copy-phone">Copier le numéro</button>' +
+        '</div>' +
+        '</div>' +
+        '<div>' +
+        '<label class="shell-card__meta-label" style="display:block;margin-bottom:4px;">Message complet (copié automatiquement dans le presse-papiers)</label>' +
+        '<textarea id="rem-sms-msg-val" rows="4" class="clients-toolbar__search" style="width:100%;resize:vertical;" readonly>' +
+        escapeHtml(smsTargetItem.message || '') +
+        '</textarea>' +
+        '<div style="margin-top:6px;">' +
+        '<button type="button" class="btn btn--secondary btn--sm" id="rem-copy-msg">Copier le message</button>' +
+        '</div>' +
+        '</div>' +
+        '<div class="modal-form__actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+        '<button type="button" class="btn btn--secondary" id="rem-open-phone-link">Ouvrir Mobile connecté (SMS)</button>' +
+        '<div style="display:flex;gap:8px;">' +
+        '<button type="button" class="btn btn--ghost" id="rem-sms-modal-cancel">Fermer</button>' +
+        '<button type="button" class="btn btn--primary" id="rem-sms-confirm-sent">Marquer comme envoyé</button>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>'
+      : '';
+
     container.innerHTML =
       '<div class="page-header">' +
       '<div>' +
@@ -474,6 +690,7 @@
       '<button type="button" class="btn btn--primary" id="rem-new-btn">+ Nouveau rappel</button>' +
       '</div>' +
       '</div>' +
+      senderPanelHtml +
       '<section class="kpi-grid" aria-label="Indicateurs rappels" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">' +
       '<article class="kpi-card">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Total rappels</span></div>' +
@@ -550,11 +767,65 @@
       '</table>' +
       '</div>' +
       '</article>' +
-      modalHtml;
+      modalHtml +
+      smsModalHtml;
 
     if (cf && cf.bindFilterControls) {
       cf.bindFilterControls(container, 'rem', localState, function () {
         renderRemindersPage(container, state, handlers);
+      });
+    }
+
+    var senderInput = document.getElementById('rem-sender-phone');
+    var saveSenderBtn = document.getElementById('rem-save-sender');
+    var testModeChk = document.getElementById('rem-test-mode');
+    var testPhoneInput = document.getElementById('rem-test-phone');
+
+    if (saveSenderBtn && senderInput) {
+      saveSenderBtn.addEventListener('click', function () {
+        var check = cleanPhoneNumber(senderInput.value);
+        if (!check.valid) {
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify('Numéro expéditeur invalide. Utilisez le format +2126XXXXXXXX.');
+          }
+          senderInput.focus();
+          return;
+        }
+        var cfg = loadSenderConfigAll();
+        cfg.stores = cfg.stores || {};
+        cfg.stores[senderState.storeKey] = check.e164;
+        saveSenderConfigAll(cfg);
+        if (handlers && handlers.onNotify) {
+          handlers.onNotify('Numéro expéditeur enregistré pour ' + senderState.storeKey + ' : ' + check.e164);
+        }
+        renderRemindersPage(container, state, handlers);
+      });
+    }
+
+    if (testModeChk) {
+      testModeChk.addEventListener('change', function () {
+        var cfg = loadSenderConfigAll();
+        cfg.testMode = Boolean(testModeChk.checked);
+        if (testPhoneInput && testPhoneInput.value.trim()) {
+          var tp = cleanPhoneNumber(testPhoneInput.value);
+          cfg.testPhone = tp.valid ? tp.e164 : testPhoneInput.value.trim();
+        }
+        saveSenderConfigAll(cfg);
+        renderRemindersPage(container, state, handlers);
+      });
+    }
+
+    if (testPhoneInput) {
+      testPhoneInput.addEventListener('change', function () {
+        var cfg = loadSenderConfigAll();
+        var rawVal = testPhoneInput.value.trim();
+        if (!rawVal) {
+          cfg.testPhone = '';
+        } else {
+          var tp = cleanPhoneNumber(rawVal);
+          cfg.testPhone = tp.valid ? tp.e164 : rawVal;
+        }
+        saveSenderConfigAll(cfg);
       });
     }
 
@@ -581,50 +852,169 @@
       });
     });
 
-    function markSentAndOpen(id, mode) {
+    function getActiveSenderLabel() {
+      var curSender = getStoreSenderState(state.storeId);
+      if (curSender.testMode && curSender.testPhone) {
+        return curSender.testPhone + ' (test)';
+      }
+      return curSender.storePhone || 'Numéro magasin';
+    }
+
+    function markReminderAsSent(id) {
+      var list = ensureRemindersSeeded();
+      var target = list.find(function (r) {
+        return r.id === id;
+      });
+      if (!target) return null;
+      target.status = 'Envoyé';
+      target.sent_at = new Date().toISOString();
+      target.sender_phone = getActiveSenderLabel();
+      if (fb && fb.localDb) {
+        fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, list);
+      }
+      return target;
+    }
+
+    function resolveTargetPhone(target) {
+      var curSender = getStoreSenderState(state.storeId);
+      if (curSender.testMode) {
+        var testInputEl = document.getElementById('rem-test-phone');
+        var testVal = testInputEl ? testInputEl.value.trim() : curSender.testPhone;
+        if (testVal) {
+          return cleanPhoneNumber(testVal);
+        }
+      }
+      return cleanPhoneNumber(target.phone);
+    }
+
+    function handleSendWhatsApp(id) {
       var list = ensureRemindersSeeded();
       var target = list.find(function (r) {
         return r.id === id;
       });
       if (!target) return;
 
-      target.status = 'Envoyé';
-      target.sent_at = new Date().toISOString();
-      if (fb && fb.localDb) {
-        fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, list);
+      var phoneInfo = resolveTargetPhone(target);
+      if (!phoneInfo.valid) {
+        if (handlers && handlers.onNotify) {
+          handlers.onNotify('Numéro du client invalide ou manquant (' + (target.phone || 'vide') + '). Corrigez-le avant l’envoi.');
+        }
+        return;
       }
 
       var text = encodeURIComponent(target.message || '');
-      if (mode === 'wa') {
-        var waNum = formatWhatsAppNumber(target.phone);
-        var waUrl = waNum ? 'https://wa.me/' + waNum + '?text=' + text : 'https://wa.me/?text=' + text;
-        window.open(waUrl, '_blank', 'noopener,noreferrer');
+      var waUrl = 'https://wa.me/' + phoneInfo.waDigits + '?text=' + text;
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+      markReminderAsSent(id);
+      if (handlers && handlers.onNotify) {
+        handlers.onNotify('WhatsApp ouvert pour ' + phoneInfo.e164 + ' — Statut mis à jour (Envoyé).');
+      }
+      renderRemindersPage(container, state, handlers);
+    }
+
+    function handleSendSms(id) {
+      var list = ensureRemindersSeeded();
+      var target = list.find(function (r) {
+        return r.id === id;
+      });
+      if (!target) return;
+
+      var phoneInfo = resolveTargetPhone(target);
+      if (!phoneInfo.valid) {
         if (handlers && handlers.onNotify) {
-          handlers.onNotify('Rappel WhatsApp préparé pour ' + target.client_name + ' et marqué Envoyé.');
+          handlers.onNotify('Numéro du client invalide ou manquant (' + (target.phone || 'vide') + '). Corrigez-le avant l’envoi.');
         }
-      } else {
-        var smsNum = normalizePhoneDigits(target.phone);
-        var smsUrl = 'sms:' + smsNum + '?body=' + text;
-        window.open(smsUrl, '_self');
-        if (handlers && handlers.onNotify) {
-          handlers.onNotify('Rappel SMS préparé pour ' + target.client_name + ' et marqué Envoyé.');
-        }
+        return;
       }
 
-      renderRemindersPage(container, state, handlers);
+      if (isMobileOrTablet()) {
+        var smsUrl = 'sms:' + phoneInfo.e164 + '?body=' + encodeURIComponent(target.message || '');
+        window.open(smsUrl, '_self');
+        markReminderAsSent(id);
+        if (handlers && handlers.onNotify) {
+          handlers.onNotify('Application Messages ouverte pour ' + phoneInfo.e164 + ' — Statut mis à jour (Envoyé).');
+        }
+        renderRemindersPage(container, state, handlers);
+      } else {
+        copyToClipboard(target.message || '', function () {});
+        localState.smsModalId = id;
+        renderRemindersPage(container, state, handlers);
+        if (handlers && handlers.onNotify) {
+          handlers.onNotify('Message copié dans le presse-papiers. Utilisez la fenêtre d’envoi SMS PC.');
+        }
+      }
     }
 
     container.querySelectorAll('[data-rem-wa]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        markSentAndOpen(btn.getAttribute('data-rem-wa'), 'wa');
+        handleSendWhatsApp(btn.getAttribute('data-rem-wa'));
       });
     });
 
     container.querySelectorAll('[data-rem-sms]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        markSentAndOpen(btn.getAttribute('data-rem-sms'), 'sms');
+        handleSendSms(btn.getAttribute('data-rem-sms'));
       });
     });
+
+    if (localState.smsModalId && smsTargetItem) {
+      var closeSmsModal = function () {
+        localState.smsModalId = null;
+        renderRemindersPage(container, state, handlers);
+      };
+      var smsBackdrop = document.getElementById('rem-sms-modal-backdrop');
+      var smsClose = document.getElementById('rem-sms-modal-close');
+      var smsCancel = document.getElementById('rem-sms-modal-cancel');
+      var copyPhoneBtn = document.getElementById('rem-copy-phone');
+      var copyMsgBtn = document.getElementById('rem-copy-msg');
+      var openPhoneLinkBtn = document.getElementById('rem-open-phone-link');
+      var confirmSentBtn = document.getElementById('rem-sms-confirm-sent');
+
+      if (smsClose) smsClose.addEventListener('click', closeSmsModal);
+      if (smsCancel) smsCancel.addEventListener('click', closeSmsModal);
+      if (smsBackdrop) {
+        smsBackdrop.addEventListener('click', function (e) {
+          if (e.target === smsBackdrop) closeSmsModal();
+        });
+      }
+      if (copyPhoneBtn) {
+        copyPhoneBtn.addEventListener('click', function () {
+          var phoneVal = document.getElementById('rem-sms-phone-val');
+          copyToClipboard(phoneVal ? phoneVal.value : smsCleaned.e164, function () {
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify('Numéro copié : ' + (phoneVal ? phoneVal.value : smsCleaned.e164));
+            }
+          });
+        });
+      }
+      if (copyMsgBtn) {
+        copyMsgBtn.addEventListener('click', function () {
+          var msgVal = document.getElementById('rem-sms-msg-val');
+          copyToClipboard(msgVal ? msgVal.value : smsTargetItem.message || '', function () {
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify('Message SMS copié dans le presse-papiers.');
+            }
+          });
+        });
+      }
+      if (openPhoneLinkBtn) {
+        openPhoneLinkBtn.addEventListener('click', function () {
+          var smsUrl = 'sms:' + smsCleaned.e164 + '?body=' + encodeURIComponent(smsTargetItem.message || '');
+          window.open(smsUrl, '_self');
+        });
+      }
+      if (confirmSentBtn) {
+        confirmSentBtn.addEventListener('click', function () {
+          markReminderAsSent(smsTargetItem.id);
+          localState.smsModalId = null;
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify('SMS marqué comme envoyé pour ' + (smsTargetItem.client_name || 'Client') + '.');
+          }
+          renderRemindersPage(container, state, handlers);
+        });
+      }
+    }
 
     container.querySelectorAll('[data-rem-edit]').forEach(function (btn) {
       btn.addEventListener('click', function () {
