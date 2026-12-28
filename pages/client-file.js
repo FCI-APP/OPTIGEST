@@ -1,14 +1,15 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Module 03 : Fiche client
-   Vue détaillée d'un client : coordonnées, notes administratives, commandes,
-   paramètres optiques (sans diagnostic médical) et règlements en MAD.
+   OPTIGEST v3.0 — Fiche client
+   Vue détaillée synchronisée avec les Prescriptions : coordonnées, mutuelle,
+   commandes & équipements, paramètres optiques complets (OD/OG/centrage/verres/
+   monture) et règlements en MAD. Aucun diagnostic médical.
    ========================================================================== */
 
 (function () {
   'use strict';
 
   var localState = {
-    activeTab: 'orders'
+    activeTab: 'prescriptions'
   };
 
   function escapeHtml(str) {
@@ -26,6 +27,10 @@
     return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
   }
 
+  function normalizeKey(str) {
+    return String(str || '').trim().toLowerCase();
+  }
+
   function getInitials(name) {
     var parts = String(name || 'CL').trim().split(/\s+/);
     if (parts.length >= 2) {
@@ -39,8 +44,11 @@
       case 'Livrée':
         return 'status-badge--livree';
       case 'Prête':
+      case 'Prête en magasin':
         return 'status-badge--prete';
       case 'En atelier':
+      case 'En cours de montage':
+      case 'Commandée au laboratoire':
         return 'status-badge--atelier';
       case 'Avance payée':
         return 'status-badge--acompte';
@@ -61,6 +69,38 @@
       return data.CLIENTS.slice();
     }
     return stored;
+  }
+
+  function formatEyeSummary(p, side) {
+    var sph = p[side + '_sphere'] || '0.00';
+    var cyl = p[side + '_cylinder'] || '0.00';
+    var axis = p[side + '_axis'] || '—';
+    var add = p[side + '_addition'] || '—';
+    var prism = p[side + '_prism'];
+    var base = p[side + '_prism_base'];
+    var str = 'Sph ' + sph + ' · Cyl ' + cyl + ' · Axe ' + axis + ' · Add ' + add;
+    if (prism) {
+      str += ' · Prisme ' + prism + (base && base !== 'Aucune' ? ' (' + base + ')' : '');
+    }
+    return str;
+  }
+
+  function formatCentringSummary(p) {
+    if (p.ep_far_od || p.ep_far_og || p.height_od || p.height_og) {
+      var ep = 'EP Loin: ' + (p.ep_far_od || '—') + ' / ' + (p.ep_far_og || '—') + ' mm';
+      var h = p.height_od || p.height_og ? ' · H: ' + (p.height_od || '—') + ' / ' + (p.height_og || '—') + ' mm' : '';
+      return ep + h;
+    }
+    return p.pupillary_distance || '—';
+  }
+
+  function formatEquipmentSummary(p) {
+    var lensParts = [p.lens_type, p.lens_material, p.lens_brand, p.lens_range].filter(Boolean).join(' · ');
+    var frameParts = [p.frame_brand, p.frame_model_ref, p.frame_color_code].filter(Boolean).join(' ');
+    if (lensParts && frameParts) {
+      return frameParts + ' / ' + lensParts;
+    }
+    return frameParts || lensParts || '—';
   }
 
   function renderClientFilePage(container, state, handlers) {
@@ -90,7 +130,7 @@
       container.innerHTML =
         '<section class="shell-card">' +
         '<h1 class="shell-card__heading">Aucun client disponible</h1>' +
-        '<p class="shell-card__desc">Ajoutez d’abord un client depuis le Module 02 (Gestion des clients).</p>' +
+        '<p class="shell-card__desc">Ajoutez d’abord un client depuis Gestion des clients ou Prescriptions.</p>' +
         '<button type="button" class="btn btn--primary" id="cf-go-clients">Aller à Gestion des clients</button>' +
         '</section>';
       var goBtn = container.querySelector('#cf-go-clients');
@@ -101,10 +141,7 @@
     }
 
     state.selectedClientId = selectedClient.id;
-
-    var clientOrders = data.ORDERS.filter(function (o) {
-      return o.client === selectedClient.full_name;
-    });
+    var selectedKey = normalizeKey(selectedClient.full_name);
 
     var storedPrescriptions = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) : [];
     var allPrescriptions =
@@ -112,20 +149,55 @@
         ? storedPrescriptions
         : (data.PRESCRIPTIONS || []);
 
-    var clientPrescriptions = allPrescriptions.filter(function (p) {
-      return p.client_id === selectedClient.id || p.client_name === selectedClient.full_name;
+    var clientPrescriptions = allPrescriptions
+      .filter(function (p) {
+        return p.client_id === selectedClient.id || (selectedKey && normalizeKey(p.client_name) === selectedKey);
+      })
+      .sort(function (a, b) {
+        var da = a.visit_date || a.prescription_date || '';
+        var db = b.visit_date || b.prescription_date || '';
+        return String(db).localeCompare(String(da));
+      });
+
+    var latestPrs = clientPrescriptions[0] || null;
+    var effectiveInsurance = (latestPrs && latestPrs.insurance) || selectedClient.insurance || 'Aucune';
+    var effectiveLastVisit = (latestPrs && (latestPrs.visit_date || latestPrs.prescription_date)) || selectedClient.last_visit;
+
+    var clientOrders = data.ORDERS.filter(function (o) {
+      return normalizeKey(o.client) === selectedKey;
     });
+
+    // Inclure les équipements issus des Prescriptions archivées ayant un montant ou un équipement
+    var prsEquipments = clientPrescriptions
+      .filter(function (p) {
+        return Number(p.total_ttc || 0) > 0 || p.frame_brand || p.lens_type;
+      })
+      .map(function (p) {
+        var total = Number(p.total_ttc || 0);
+        var due = Number(p.balance_due != null ? p.balance_due : Math.max(0, total - Number(p.advance_paid || 0)));
+        return {
+          ref: p.id,
+          equipment: formatEquipmentSummary(p),
+          totalMad: total,
+          dueMad: due,
+          dueState: due <= 0 ? 'zero' : 'pending',
+          date: formatDateFr(p.order_date || p.visit_date || p.prescription_date),
+          status: p.order_status || 'En attente'
+        };
+      });
+
+    var combinedOrders = clientOrders.concat(prsEquipments);
 
     var clientPayments = (data.PAYMENTS || []).filter(function (p) {
-      return p.client_id === selectedClient.id || p.client_name === selectedClient.full_name;
+      return p.client_id === selectedClient.id || normalizeKey(p.client_name) === selectedKey;
     });
 
-    var totalPurchasesMad = clientOrders.reduce(function (sum, o) {
+    var totalPurchasesMad = combinedOrders.reduce(function (sum, o) {
       return sum + Number(o.total_mad || o.totalMad || 0);
     }, 0);
 
-    var totalDueMad = clientOrders.length > 0
-      ? clientOrders.reduce(function (sum, o) {
+    var totalDueMad = combinedOrders.length > 0
+      ? combinedOrders.reduce(function (sum, o) {
           return sum + Number(o.dueMad || 0);
         }, 0)
       : Number(selectedClient.balance_due_mad || 0);
@@ -148,9 +220,9 @@
     var tabContentHtml = '';
     if (localState.activeTab === 'orders') {
       var orderRows =
-        clientOrders.length === 0
-          ? '<tr><td colspan="5" class="table-empty">Aucune commande enregistrée pour ce client.</td></tr>'
-          : clientOrders
+        combinedOrders.length === 0
+          ? '<tr><td colspan="6" class="table-empty">Aucune commande ou équipement enregistré pour ce client.</td></tr>'
+          : combinedOrders
               .map(function (o) {
                 var dueText = o.dueMad === 0 ? 'Soldé (0 MAD)' : data.formatMad(o.dueMad);
                 var dueCls =
@@ -198,37 +270,36 @@
     } else if (localState.activeTab === 'prescriptions') {
       var prescRows =
         clientPrescriptions.length === 0
-          ? '<tr><td colspan="6" class="table-empty">Aucune ordonnance optique archivée pour ce client.</td></tr>'
+          ? '<tr><td colspan="7" class="table-empty">Aucune prescription archivée pour ce client.</td></tr>'
           : clientPrescriptions
               .map(function (p) {
+                var visitYmd = p.visit_date || p.prescription_date;
+                var totalTtc = Number(p.total_ttc || 0);
+                var balDue = Number(p.balance_due || 0);
                 return (
                   '<tr>' +
                   '<td class="tabular-nums">' +
-                  escapeHtml(formatDateFr(p.prescription_date)) +
+                  escapeHtml(formatDateFr(visitYmd)) +
                   '</td>' +
                   '<td>' +
                   escapeHtml(p.prescriber_name || 'Externe') +
-                  '</td>' +
-                  '<td class="tabular-nums">Sph ' +
-                  escapeHtml(p.od_sphere) +
-                  ' · Cyl ' +
-                  escapeHtml(p.od_cylinder) +
-                  ' · Axe ' +
-                  escapeHtml(p.od_axis) +
-                  ' · Add ' +
-                  escapeHtml(p.od_addition) +
-                  '</td>' +
-                  '<td class="tabular-nums">Sph ' +
-                  escapeHtml(p.og_sphere) +
-                  ' · Cyl ' +
-                  escapeHtml(p.og_cylinder) +
-                  ' · Axe ' +
-                  escapeHtml(p.og_axis) +
-                  ' · Add ' +
-                  escapeHtml(p.og_addition) +
+                  (p.prescriber_type ? '<span class="data-table__equip">' + escapeHtml(p.prescriber_type) + '</span>' : '') +
                   '</td>' +
                   '<td class="tabular-nums">' +
-                  escapeHtml(p.pupillary_distance || '—') +
+                  escapeHtml(formatEyeSummary(p, 'od')) +
+                  '</td>' +
+                  '<td class="tabular-nums">' +
+                  escapeHtml(formatEyeSummary(p, 'og')) +
+                  '</td>' +
+                  '<td class="tabular-nums">' +
+                  escapeHtml(formatCentringSummary(p)) +
+                  '</td>' +
+                  '<td>' +
+                  escapeHtml(formatEquipmentSummary(p)) +
+                  '</td>' +
+                  '<td class="tabular-nums">' +
+                  (totalTtc > 0 ? escapeHtml(data.formatMad(totalTtc)) : '—') +
+                  (p.order_status ? '<span class="data-table__equip">' + escapeHtml(p.order_status) + (balDue > 0 ? ' · Reste ' + escapeHtml(data.formatMad(balDue)) : '') + '</span>' : '') +
                   '</td>' +
                   '</tr>'
                 );
@@ -237,11 +308,11 @@
 
       tabContentHtml =
         '<div class="scope-notice" style="margin:14px 16px 0;">' +
-        '<div class="scope-notice__text"><span>Archivage administratif des paramètres optiques issus d’une ordonnance externe. Aucun diagnostic médical n’est affiché ni suggéré.</span></div>' +
+        '<div class="scope-notice__text"><span>Historique synchronisé avec la feuille Prescriptions (ordonnance OD/OG, centrage, verres, monture et suivi). Aucun diagnostic médical n’est affiché ni suggéré.</span></div>' +
         '</div>' +
         '<div class="table-wrap">' +
         '<table class="data-table">' +
-        '<thead><tr><th>Date</th><th>Prescripteur externe</th><th>Œil Droit (OD)</th><th>Œil Gauche (OG)</th><th>Écart pupillaire</th></tr></thead>' +
+        '<thead><tr><th>Date visite</th><th>Prescripteur</th><th>Œil Droit (OD)</th><th>Œil Gauche (OG)</th><th>Centrage (EP / H)</th><th>Verres &amp; Monture</th><th>Total &amp; Statut</th></tr></thead>' +
         '<tbody>' +
         prescRows +
         '</tbody></table></div>';
@@ -288,9 +359,8 @@
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="client-file-heading">Fiche client</h1>' +
-      '<span class="demo-badge">Module 03 · Stockage local</span>' +
       '</div>' +
-      '<p class="page-subtitle">Dossier détaillé, historique des équipements et règlements en MAD.</p>' +
+      '<p class="page-subtitle">Dossier complet synchronisé avec les Prescriptions, équipements et règlements en MAD.</p>' +
       '</div>' +
       '<div class="quick-actions">' +
       '<div class="store-picker">' +
@@ -318,19 +388,22 @@
       '<span class="status-badge status-badge--prete">' +
       escapeHtml(storeMap[selectedClient.store_id] || selectedClient.store_id) +
       '</span>' +
+      '<span class="status-badge status-badge--livree">' +
+      escapeHtml('Mutuelle : ' + effectiveInsurance) +
+      '</span>' +
       '</div>' +
       '<div class="client-profile-card__grid">' +
       '<div><span class="shell-card__meta-label">Téléphone</span><strong class="tabular-nums">' +
       escapeHtml(selectedClient.phone || '—') +
       '</strong></div>' +
-      '<div><span class="shell-card__meta-label">Email</span><strong>' +
+      '<div><span class="shell-card__meta-label">E-mail</span><strong>' +
       escapeHtml(selectedClient.email || '—') +
       '</strong></div>' +
-      '<div><span class="shell-card__meta-label">Ville &amp; Adresse</span><strong>' +
-      escapeHtml([selectedClient.city, selectedClient.address].filter(Boolean).join(' · ') || '—') +
+      '<div><span class="shell-card__meta-label">Adresse &amp; Ville</span><strong>' +
+      escapeHtml([selectedClient.address, selectedClient.city].filter(Boolean).join(' · ') || '—') +
       '</strong></div>' +
       '<div><span class="shell-card__meta-label">Dernière visite</span><strong class="tabular-nums">' +
-      escapeHtml(formatDateFr(selectedClient.last_visit)) +
+      escapeHtml(formatDateFr(effectiveLastVisit)) +
       '</strong></div>' +
       '</div>' +
       '</div>' +
@@ -347,9 +420,9 @@
       '</article>' +
       '<div class="kpi-grid kpi-grid--three" aria-label="Indicateurs client">' +
       '<article class="kpi-card kpi-card--primary">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Commandes enregistrées</span></div>' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">Prescriptions &amp; Commandes</span></div>' +
       '<div class="kpi-card__value tabular-nums">' +
-      (clientOrders.length || selectedClient.orders_count || 0) +
+      (clientPrescriptions.length + ' / ' + combinedOrders.length) +
       '</div>' +
       '<div class="kpi-card__meta"><span>Historique dossier</span><span class="kpi-card__status kpi-card__status--primary">Suivi actif</span></div>' +
       '</article>' +
@@ -358,7 +431,7 @@
       '<div class="kpi-card__value tabular-nums">' +
       escapeHtml(data.formatMad(totalPurchasesMad)) +
       '</div>' +
-      '<div class="kpi-card__meta"><span>Commandes optiques</span><span class="kpi-card__status kpi-card__status--success">MAD</span></div>' +
+      '<div class="kpi-card__meta"><span>Commandes &amp; Prescriptions</span><span class="kpi-card__status kpi-card__status--success">MAD</span></div>' +
       '</article>' +
       '<article class="kpi-card ' +
       (totalDueMad > 0 ? 'kpi-card--warning' : 'kpi-card--success') +
@@ -378,14 +451,14 @@
       '<div class="panel-card__header">' +
       '<div class="table-toolbar" role="tablist" aria-label="Onglets fiche client">' +
       '<button type="button" role="tab" class="filter-pill' +
-      (localState.activeTab === 'orders' ? ' is-active' : '') +
-      '" data-cf-tab="orders">Commandes &amp; Équipements (' +
-      clientOrders.length +
-      ')</button>' +
-      '<button type="button" role="tab" class="filter-pill' +
       (localState.activeTab === 'prescriptions' ? ' is-active' : '') +
       '" data-cf-tab="prescriptions">Prescriptions (' +
       clientPrescriptions.length +
+      ')</button>' +
+      '<button type="button" role="tab" class="filter-pill' +
+      (localState.activeTab === 'orders' ? ' is-active' : '') +
+      '" data-cf-tab="orders">Commandes &amp; Équipements (' +
+      combinedOrders.length +
       ')</button>' +
       '<button type="button" role="tab" class="filter-pill' +
       (localState.activeTab === 'payments' ? ' is-active' : '') +

@@ -385,7 +385,6 @@
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="orders-heading">Commandes</h1>' +
-      '<span class="demo-badge">Module 06 · Stockage local</span>' +
       '</div>' +
       '<p class="page-subtitle">Suivi des commandes optiques et avancement atelier pour <strong>' +
       escapeHtml(activeStore.name) +

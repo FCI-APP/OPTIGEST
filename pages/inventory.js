@@ -289,7 +289,6 @@
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="inventory-heading">Produits et stock</h1>' +
-      '<span class="demo-badge">Module 05 · Stockage local</span>' +
       '</div>' +
       '<p class="page-subtitle">Catalogue optique et mouvements d’atelier pour <strong>' +
       escapeHtml(activeStore.name) +

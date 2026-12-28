@@ -394,7 +394,6 @@
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="payments-heading">Paiements et factures</h1>' +
-      '<span class="demo-badge">Module 07 · Stockage local</span>' +
       '</div>' +
       '<p class="page-subtitle">Suivi des encaissements, factures et échéances en MAD pour <strong>' +
       escapeHtml(activeStore.name) +

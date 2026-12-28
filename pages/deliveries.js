@@ -334,7 +334,6 @@
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="deliveries-heading">Livraisons</h1>' +
-      '<span class="demo-badge">Module 08 · Stockage local</span>' +
       '</div>' +
       '<p class="page-subtitle">Retraits en magasin, contrôle qualité et remises clients pour <strong>' +
       escapeHtml(activeStore.name) +

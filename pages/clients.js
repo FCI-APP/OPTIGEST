@@ -1,11 +1,25 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Module 02 : Gestion des clients
-   Stockage local temporaire (localStorage via OPTIGEST_FIREBASE.localDb)
-   en attendant la réactivation Firebase à la fin. Aucun diagnostic médical.
+   OPTIGEST v3.0 — Gestion des clients
+   Répertoire clients synchronisé avec les fiches Prescriptions
+   (coordonnées, mutuelle/assurance, visites et soldes restants en MAD).
    ========================================================================== */
 
 (function () {
   'use strict';
+
+  var INSURANCE_OPTIONS = [
+    'Aucune',
+    'CNOPS',
+    'CNSS',
+    'AMO',
+    'RMA',
+    'Wafa Assurance',
+    'AXA Assurance',
+    'Allianz',
+    'Sanlam',
+    'AtlantaSanad',
+    'Autre'
+  ];
 
   var localState = {
     balanceFilter: 'Tous',
@@ -51,6 +65,23 @@
     return existing;
   }
 
+  function getPrescriptionsList() {
+    var fb = window.OPTIGEST_FIREBASE;
+    var data = window.OPTIGEST_DATA;
+    if (!fb || !fb.localDb) {
+      return (data.PRESCRIPTIONS || []).slice();
+    }
+    var existing = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS);
+    if (!existing || existing.length === 0) {
+      return (data.PRESCRIPTIONS || []).slice();
+    }
+    return existing;
+  }
+
+  function normalizeKey(str) {
+    return String(str || '').trim().toLowerCase();
+  }
+
   function generateNextCode(allClients) {
     var year = new Date().getFullYear();
     var maxSeq = 100;
@@ -64,6 +95,41 @@
       }
     });
     return 'CLI-' + year + '-' + String(maxSeq + 1).padStart(4, '0');
+  }
+
+  function enrichClientFromPrescriptions(client, allPrescriptions) {
+    var cKey = normalizeKey(client.full_name);
+    var matching = allPrescriptions.filter(function (p) {
+      return p.client_id === client.id || (cKey && normalizeKey(p.client_name) === cKey);
+    });
+
+    matching.sort(function (a, b) {
+      var da = a.visit_date || a.prescription_date || '';
+      var db = b.visit_date || b.prescription_date || '';
+      return String(db).localeCompare(String(da));
+    });
+
+    var latest = matching[0] || null;
+    var prsDue = matching.reduce(function (sum, p) {
+      return sum + Number(p.balance_due || 0);
+    }, 0);
+
+    var effectiveDue = matching.some(function (p) {
+      return p.balance_due != null;
+    })
+      ? prsDue
+      : Number(client.balance_due_mad || 0);
+
+    var latestVisit = (latest && (latest.visit_date || latest.prescription_date)) || client.last_visit || '';
+    var effectiveInsurance = (latest && latest.insurance) || client.insurance || 'Aucune';
+
+    return Object.assign({}, client, {
+      insurance: effectiveInsurance,
+      last_visit: latestVisit,
+      prescriptions_count: matching.length,
+      effective_due_mad: effectiveDue,
+      latest_order_status: (latest && latest.order_status) || ''
+    });
   }
 
   function renderClientsPage(container, state, handlers) {
@@ -81,25 +147,31 @@
     });
 
     var allClients = ensureClientsSeeded();
-    var storeClients = allClients.filter(function (c) {
-      return state.storeId === 'ALL' || c.store_id === state.storeId;
-    });
+    var allPrescriptions = getPrescriptionsList();
+
+    var storeClients = allClients
+      .filter(function (c) {
+        return state.storeId === 'ALL' || c.store_id === state.storeId;
+      })
+      .map(function (c) {
+        return enrichClientFromPrescriptions(c, allPrescriptions);
+      });
 
     var settledCount = storeClients.filter(function (c) {
-      return Number(c.balance_due_mad || 0) <= 0;
+      return Number(c.effective_due_mad || 0) <= 0;
     }).length;
 
     var dueClients = storeClients.filter(function (c) {
-      return Number(c.balance_due_mad || 0) > 0;
+      return Number(c.effective_due_mad || 0) > 0;
     });
 
     var totalDueMad = dueClients.reduce(function (sum, c) {
-      return sum + Number(c.balance_due_mad || 0);
+      return sum + Number(c.effective_due_mad || 0);
     }, 0);
 
     var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
     var filteredClients = storeClients.filter(function (c) {
-      var due = Number(c.balance_due_mad || 0);
+      var due = Number(c.effective_due_mad || 0);
       var matchBalance =
         localState.balanceFilter === 'Tous' ||
         (localState.balanceFilter === 'Soldé' && due <= 0) ||
@@ -111,7 +183,9 @@
         String(c.full_name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(c.phone || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(c.email || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(c.city || '').toLowerCase().indexOf(combinedQuery) !== -1;
+        String(c.insurance || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
+        String(c.city || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
+        String(c.address || '').toLowerCase().indexOf(combinedQuery) !== -1;
 
       return matchBalance && matchSearch;
     });
@@ -141,12 +215,12 @@
     if (filteredClients.length === 0) {
       rowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '8' : '7') +
+        (state.storeId === 'ALL' ? '9' : '8') +
         '" class="table-empty">Aucun client ne correspond à votre recherche.</td></tr>';
     } else {
       rowsHtml = filteredClients
         .map(function (client) {
-          var due = Number(client.balance_due_mad || 0);
+          var due = Number(client.effective_due_mad || 0);
           var dueHtml =
             due <= 0
               ? '<span class="data-table__due--zero">Soldé (0 MAD)</span>'
@@ -171,24 +245,30 @@
             '<td>' +
             escapeHtml(client.email || '—') +
             '</td>' +
+            '<td><span class="status-badge status-badge--prete">' +
+            escapeHtml(client.insurance || 'Aucune') +
+            '</span></td>' +
             (state.storeId === 'ALL'
               ? '<td>' + escapeHtml(storeMap[client.store_id] || client.store_id) + '</td>'
               : '') +
             '<td class="tabular-nums">' +
             escapeHtml(formatDateFr(client.last_visit)) +
+            '<span class="data-table__equip">' +
+            client.prescriptions_count +
+            ' prescription(s)</span>' +
             '</td>' +
             '<td class="tabular-nums">' +
             dueHtml +
             '</td>' +
             '<td>' +
             '<div class="table-actions">' +
-            '<button type="button" class="btn btn--secondary btn--sm" data-client-view="' +
+            '<button type="button" class="btn btn--primary btn--sm" data-client-view="' +
             escapeHtml(client.id) +
             '">Fiche</button>' +
             '<button type="button" class="btn btn--secondary btn--sm" data-client-edit="' +
             escapeHtml(client.id) +
             '">Modifier</button>' +
-            '<button type="button" class="btn btn--danger-outline btn--sm" data-client-delete="' +
+            '<button type="button" class="btn btn--secondary btn--sm" data-client-delete="' +
             escapeHtml(client.id) +
             '">Supprimer</button>' +
             '</div>' +
@@ -216,6 +296,12 @@
       })
       .join('');
 
+    var insuranceOptionsHtml = INSURANCE_OPTIONS.map(function (ins) {
+      var cur = editingClient ? editingClient.insurance || 'Aucune' : 'Aucune';
+      var sel = cur === ins ? ' selected' : '';
+      return '<option value="' + escapeHtml(ins) + '"' + sel + '>' + escapeHtml(ins) + '</option>';
+    }).join('');
+
     var modalHtml = localState.modalOpen
       ? '<div class="modal-backdrop" id="client-modal-backdrop">' +
         '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">' +
@@ -228,22 +314,28 @@
         '<form id="client-form" class="modal-form">' +
         '<div class="modal-form__grid">' +
         '<div class="auth-form__field">' +
-        '<label for="cli-full-name">Nom complet *</label>' +
+        '<label for="cli-full-name">Nom &amp; Prénom *</label>' +
         '<input type="text" id="cli-full-name" required placeholder="Ex. Salma Benali" value="' +
         escapeHtml(editingClient ? editingClient.full_name : '') +
         '">' +
         '</div>' +
         '<div class="auth-form__field">' +
-        '<label for="cli-phone">Téléphone *</label>' +
+        '<label for="cli-phone">N° de téléphone *</label>' +
         '<input type="tel" id="cli-phone" required placeholder="06 61 00 00 00" value="' +
         escapeHtml(editingClient ? editingClient.phone : '') +
         '">' +
         '</div>' +
         '<div class="auth-form__field">' +
-        '<label for="cli-email">Email</label>' +
+        '<label for="cli-email">E-mail</label>' +
         '<input type="email" id="cli-email" placeholder="client@exemple.ma" value="' +
         escapeHtml(editingClient ? editingClient.email : '') +
         '">' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="cli-insurance">Mutuelle ou assurance</label>' +
+        '<select id="cli-insurance">' +
+        insuranceOptionsHtml +
+        '</select>' +
         '</div>' +
         '<div class="auth-form__field">' +
         '<label for="cli-city">Ville</label>' +
@@ -257,12 +349,12 @@
         storeOptionsHtml +
         '</select>' +
         '</div>' +
+        '</div>' +
         '<div class="auth-form__field">' +
         '<label for="cli-address">Adresse</label>' +
         '<input type="text" id="cli-address" placeholder="Quartier, boulevard..." value="' +
         escapeHtml(editingClient ? editingClient.address : '') +
         '">' +
-        '</div>' +
         '</div>' +
         '<div class="auth-form__field">' +
         '<label for="cli-notes">Notes administratives / préférences monture</label>' +
@@ -287,11 +379,10 @@
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="clients-heading">Gestion des clients</h1>' +
-      '<span class="demo-badge">Module 02 · Stockage local</span>' +
       '</div>' +
-      '<p class="page-subtitle">Répertoire clients de <strong>' +
+      '<p class="page-subtitle">Répertoire clients synchronisé avec les Prescriptions — <strong>' +
       escapeHtml(activeStore.name) +
-      '</strong> — Création, recherche et mise à jour directe.</p>' +
+      '</strong>.</p>' +
       '</div>' +
       '<div class="quick-actions">' +
       '<button type="button" class="btn btn--primary" id="btn-new-client">+ Nouveau client</button>' +
@@ -330,7 +421,7 @@
       '<h2 class="panel-card__title" id="clients-table-title">Liste des clients (' +
       filteredClients.length +
       ')</h2>' +
-      '<p class="panel-card__subtitle">Recherchez par nom, code, téléphone, email ou ville.</p>' +
+      '<p class="panel-card__subtitle">Recherchez par nom, code, téléphone, email, mutuelle ou adresse.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
       '<input type="search" id="clients-local-search" class="clients-toolbar__search" placeholder="Filtrer la liste clients..." value="' +
@@ -346,9 +437,10 @@
       '<thead>' +
       '<tr>' +
       '<th>Code</th>' +
-      '<th>Client &amp; Ville</th>' +
+      '<th>Client &amp; Adresse</th>' +
       '<th>Téléphone</th>' +
-      '<th>Email</th>' +
+      '<th>E-mail</th>' +
+      '<th>Mutuelle</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Dernière visite</th>' +
       '<th>Solde dû</th>' +
@@ -417,7 +509,7 @@
           return c.id === cid;
         });
         var label = target ? target.full_name : cid;
-        if (window.confirm('Supprimer le client « ' + label + ' » du stockage local ?')) {
+        if (window.confirm('Supprimer le client « ' + label + ' » ?')) {
           fb.localDb.remove(fb.COLLECTIONS.CLIENTS, cid).then(function () {
             if (handlers && handlers.onNotify) {
               handlers.onNotify('Client « ' + label + ' » supprimé.');
@@ -456,6 +548,7 @@
             full_name: container.querySelector('#cli-full-name').value.trim(),
             phone: container.querySelector('#cli-phone').value.trim(),
             email: container.querySelector('#cli-email').value.trim(),
+            insurance: container.querySelector('#cli-insurance').value,
             city: container.querySelector('#cli-city').value.trim(),
             store_id: container.querySelector('#cli-store').value,
             address: container.querySelector('#cli-address').value.trim(),
