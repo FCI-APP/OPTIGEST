@@ -1,13 +1,71 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Module 05 : Produits et stock
+   OPTIGEST v3.0 — Produits et stock
    Catalogue montures, verres, solaires, lentilles et accessoires en MAD.
-   Mouvements rapides (+/-), seuils d'alerte stock bas et stockage local.
+   Listes déroulantes synchronisées avec la feuille Prescriptions pour
+   faciliter la saisie (marques, matières, indices, gammes, types de montage).
    ========================================================================== */
 
 (function () {
   'use strict';
 
   var CATEGORIES = ['Toutes', 'Monture', 'Verre', 'Solaire', 'Lentille', 'Accessoire'];
+
+  var FRAME_BRAND_OPTIONS = [
+    'Ray-Ban', 'Emporio Armani', 'Ralph Lauren', 'Carrera', 'Police',
+    'Polaroid', 'Gucci', 'Dolce & Gabbana', 'Marc Jacobs', 'Hugo Boss',
+    'Guess', 'Etnia Barcelona', 'Götti', 'Lunor', 'Jacques Durand',
+    'Clément Lunetier', 'Oliver Goldsmith', 'Julbo', 'Maui Jim',
+    'Vuarnet', 'Randolph', 'Autre'
+  ];
+
+  var FRAME_CATEGORY_OPTIONS = [
+    'Classiques', 'Luxe et couture', 'Créateurs', 'Sport et solaire', 'Sans marque / Générique'
+  ];
+
+  var FRAME_MATERIAL_OPTIONS = [
+    'Acétate', 'Métal', 'Titane', 'Injecté', 'Combinée (Acétate/Métal)', 'Bois / Corne'
+  ];
+
+  var FRAME_MOUNT_TYPE_OPTIONS = ['Cerclé', 'Demi-cerclé (Nylor)', 'Percé'];
+
+  var LENS_TYPE_OPTIONS = [
+    'Unifocal loin', 'Unifocal près', 'Progressif', 'Dégressif / Bureau',
+    'Freination myopie', 'Solaire à la vue', 'Plan (sans correction)'
+  ];
+
+  var LENS_MATERIAL_OPTIONS = [
+    'Organique 1.5', 'Organique 1.6', 'Organique 1.67', 'Organique 1.74', 'Polycarbonate', 'Minéral'
+  ];
+
+  var LENS_BRAND_OPTIONS = [
+    'Essilor', 'Zeiss', 'Hoya', 'Rodenstock', 'Nikon', 'Seiko',
+    'Novacel', 'Optiswiss', 'Kodak', 'Indo', 'Shamir', 'Autre'
+  ];
+
+  var ALL_LENS_RANGES = [
+    'Varilux', 'Eyezen', 'Crizal', 'Stellest', 'Transitions', 'SmartLife',
+    'DriveSafe', 'MyoCare', 'DuraVision', 'Hoyalux iD', 'MiYOSMART',
+    'Hi-Vision', 'Sensity', 'B.I.G. EXACT', 'SRC', 'Volcane',
+    'Leica Eyecare', 'SWISSVARIO', 'NEARIS', 'SMYLE', 'Autre'
+  ];
+
+  var LENS_RANGES_BY_BRAND = {
+    Essilor: ['Varilux', 'Eyezen', 'Crizal', 'Stellest', 'Transitions', 'Autre'],
+    Zeiss: ['SmartLife', 'DriveSafe', 'MyoCare', 'DuraVision', 'Autre'],
+    Hoya: ['Hoyalux iD', 'MiYOSMART', 'Hi-Vision', 'Sensity', 'Autre'],
+    Rodenstock: ['B.I.G. EXACT', 'Autre'],
+    Nikon: ['Transitions', 'Autre'],
+    Seiko: ['SRC', 'Autre'],
+    Novacel: ['Volcane', 'Leica Eyecare', 'Autre'],
+    Optiswiss: ['SWISSVARIO', 'Autre'],
+    Kodak: ['Transitions', 'Autre'],
+    Indo: ['NEARIS', 'SMYLE', 'Autre'],
+    Shamir: ['Autre'],
+    Autre: ALL_LENS_RANGES
+  };
+
+  var OTHER_BRANDS = ['Alcon', 'CooperVision', 'Johnson & Johnson', 'Bausch + Lomb', 'Générique', 'Autre'];
+  var OTHER_SPECS = ['Standard', 'Quotidien', 'Mensuel', 'Entretien / Étui', 'Autre'];
 
   var localState = {
     categoryFilter: 'Toutes',
@@ -23,6 +81,57 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function buildOptionsHtml(list, selectedValue, placeholder) {
+    var html = '';
+    if (placeholder != null) {
+      html += '<option value="">' + escapeHtml(placeholder) + '</option>';
+    }
+    var found = false;
+    list.forEach(function (opt) {
+      var sel = String(opt) === String(selectedValue || '') ? ' selected' : '';
+      if (sel) found = true;
+      html += '<option value="' + escapeHtml(opt) + '"' + sel + '>' + escapeHtml(opt) + '</option>';
+    });
+    if (selectedValue && !found) {
+      html += '<option value="' + escapeHtml(selectedValue) + '" selected>' + escapeHtml(selectedValue) + '</option>';
+    }
+    return html;
+  }
+
+  function getCategoryFieldConfig(category, currentBrand) {
+    if (category === 'Verre') {
+      return {
+        brands: LENS_BRAND_OPTIONS,
+        specLabel: 'Type de verre',
+        specs: LENS_TYPE_OPTIONS,
+        materialLabel: 'Matière et indice',
+        materials: LENS_MATERIAL_OPTIONS,
+        extraLabel: 'Gamme du verre',
+        extras: LENS_RANGES_BY_BRAND[currentBrand] || ALL_LENS_RANGES
+      };
+    }
+    if (category === 'Monture' || category === 'Solaire') {
+      return {
+        brands: FRAME_BRAND_OPTIONS,
+        specLabel: 'Catégorie de marque',
+        specs: FRAME_CATEGORY_OPTIONS,
+        materialLabel: 'Matière',
+        materials: FRAME_MATERIAL_OPTIONS,
+        extraLabel: 'Type de montage',
+        extras: FRAME_MOUNT_TYPE_OPTIONS
+      };
+    }
+    return {
+      brands: OTHER_BRANDS,
+      specLabel: 'Type / Format',
+      specs: OTHER_SPECS,
+      materialLabel: 'Matière / Gamme',
+      materials: OTHER_SPECS,
+      extraLabel: 'Finition / Détail',
+      extras: OTHER_SPECS
+    };
   }
 
   function ensureProductsSeeded() {
@@ -94,6 +203,8 @@
         String(p.sku || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.brand || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
+        String(p.spec_type || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
+        String(p.material || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.category || '').toLowerCase().indexOf(combinedQuery) !== -1;
 
       return matchCat && matchLow && matchSearch;
@@ -129,6 +240,7 @@
         .map(function (p) {
           var qty = Number(p.stock_qty || 0);
           var threshold = Number(p.min_stock_threshold || 3);
+          var specsText = [p.brand, p.spec_type, p.material, p.mount_or_range].filter(Boolean).join(' · ');
           return (
             '<tr>' +
             '<td><span class="data-table__ref">' +
@@ -139,7 +251,7 @@
             escapeHtml(p.name) +
             '</span>' +
             '<span class="data-table__equip">' +
-            escapeHtml(p.brand || 'Sans marque') +
+            escapeHtml(specsText || p.brand || 'Sans marque') +
             '</span>' +
             '</td>' +
             '<td>' +
@@ -177,7 +289,7 @@
             '<button type="button" class="btn btn--secondary btn--sm" data-inv-edit="' +
             escapeHtml(p.id) +
             '">Modifier</button>' +
-            '<button type="button" class="btn btn--danger-outline btn--sm" data-inv-delete="' +
+            '<button type="button" class="btn btn--secondary btn--sm" data-inv-delete="' +
             escapeHtml(p.id) +
             '">Supprimer</button>' +
             '</div>' +
@@ -205,9 +317,13 @@
       })
       .join('');
 
+    var selectedCat = editingItem && editingItem.category ? editingItem.category : 'Monture';
+    var selectedBrand = editingItem && editingItem.brand ? editingItem.brand : '';
+    var cfg = getCategoryFieldConfig(selectedCat, selectedBrand);
+
     var categoryOptionsHtml = CATEGORIES.slice(1)
       .map(function (cat) {
-        var sel = editingItem && editingItem.category === cat ? ' selected' : '';
+        var sel = selectedCat === cat ? ' selected' : '';
         return '<option value="' + escapeHtml(cat) + '"' + sel + '>' + escapeHtml(cat) + '</option>';
       })
       .join('');
@@ -236,15 +352,39 @@
         '</select>' +
         '</div>' +
         '<div class="auth-form__field">' +
-        '<label for="inv-name">Désignation *</label>' +
-        '<input type="text" id="inv-name" required placeholder="Ex. Monture Acétate Noir" value="' +
-        escapeHtml(editingItem ? editingItem.name : '') +
-        '">' +
+        '<label for="inv-brand">Marque</label>' +
+        '<select id="inv-brand">' +
+        buildOptionsHtml(cfg.brands, selectedBrand, '-- Sélectionner --') +
+        '</select>' +
         '</div>' +
         '<div class="auth-form__field">' +
-        '<label for="inv-brand">Marque</label>' +
-        '<input type="text" id="inv-brand" placeholder="Ex. Ray-Ban, Essilor..." value="' +
-        escapeHtml(editingItem ? editingItem.brand : '') +
+        '<label for="inv-spec-type" id="inv-spec-type-label">' +
+        escapeHtml(cfg.specLabel) +
+        '</label>' +
+        '<select id="inv-spec-type">' +
+        buildOptionsHtml(cfg.specs, editingItem ? editingItem.spec_type : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="inv-material" id="inv-material-label">' +
+        escapeHtml(cfg.materialLabel) +
+        '</label>' +
+        '<select id="inv-material">' +
+        buildOptionsHtml(cfg.materials, editingItem ? editingItem.material : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="inv-mount-range" id="inv-mount-range-label">' +
+        escapeHtml(cfg.extraLabel) +
+        '</label>' +
+        '<select id="inv-mount-range">' +
+        buildOptionsHtml(cfg.extras, editingItem ? editingItem.mount_or_range : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="inv-name">Désignation *</label>' +
+        '<input type="text" id="inv-name" required placeholder="Ex. RB5154 Noir ou Varilux 1.67" value="' +
+        escapeHtml(editingItem ? editingItem.name : '') +
         '">' +
         '</div>' +
         '<div class="auth-form__field">' +
@@ -290,7 +430,7 @@
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="inventory-heading">Produits et stock</h1>' +
       '</div>' +
-      '<p class="page-subtitle">Catalogue optique et mouvements d’atelier pour <strong>' +
+      '<p class="page-subtitle">Catalogue optique (listes harmonisées avec Prescriptions) pour <strong>' +
       escapeHtml(activeStore.name) +
       '</strong> (devise MAD).</p>' +
       '</div>' +
@@ -300,59 +440,53 @@
       '</div>' +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs stock">' +
       '<article class="kpi-card kpi-card--primary">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Références catalogue</span></div>' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">Références actives</span></div>' +
       '<div class="kpi-card__value tabular-nums">' +
       storeProducts.length +
       '</div>' +
       '<div class="kpi-card__meta"><span>' +
-      escapeHtml(activeStore.shortName) +
-      '</span><span class="kpi-card__status kpi-card__status--primary">Articles actifs</span></div>' +
+      totalUnits +
+      ' unité(s) en stock</span><span class="kpi-card__status kpi-card__status--primary">Catalogue</span></div>' +
       '</article>' +
       '<article class="kpi-card kpi-card--success">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Unités en stock</span></div>' +
-      '<div class="kpi-card__value tabular-nums">' +
-      totalUnits +
-      '</div>' +
-      '<div class="kpi-card__meta"><span>Quantité disponible</span><span class="kpi-card__status kpi-card__status--success">Inventaire</span></div>' +
-      '</article>' +
-      '<article class="kpi-card ' +
-      (outOfStockCount > 0 ? 'kpi-card--danger' : 'kpi-card--warning') +
-      '">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Alertes stock bas</span></div>' +
-      '<div class="kpi-card__value tabular-nums">' +
-      lowStockProducts.length +
-      '</div>' +
-      '<div class="kpi-card__meta"><span>' +
-      outOfStockCount +
-      ' rupture(s)</span><span class="kpi-card__status ' +
-      (outOfStockCount > 0 ? 'kpi-card__status--danger' : 'kpi-card__status--warning') +
-      '">' +
-      (lowStockProducts.length > 0 ? 'Réassort conseillé' : 'Stock OK') +
-      '</span></div>' +
-      '</article>' +
-      '<article class="kpi-card kpi-card--accent">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Valeur du stock</span></div>' +
       '<div class="kpi-card__value tabular-nums">' +
       escapeHtml(data.formatMad(stockValueMad)) +
       '</div>' +
-      '<div class="kpi-card__meta"><span>Valorisation prix unitaire</span><span class="kpi-card__status kpi-card__status--primary">MAD</span></div>' +
+      '<div class="kpi-card__meta"><span>Estimation catalogue</span><span class="kpi-card__status kpi-card__status--success">MAD</span></div>' +
+      '</article>' +
+      '<article class="kpi-card kpi-card--warning">' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">Alertes stock bas</span></div>' +
+      '<div class="kpi-card__value tabular-nums">' +
+      lowStockProducts.length +
+      '</div>' +
+      '<div class="kpi-card__meta"><span>Seuil atteint ou dépassé</span><span class="kpi-card__status kpi-card__status--warning">À réapprovisionner</span></div>' +
+      '</article>' +
+      '<article class="kpi-card kpi-card--danger">' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">Ruptures de stock</span></div>' +
+      '<div class="kpi-card__value tabular-nums">' +
+      outOfStockCount +
+      '</div>' +
+      '<div class="kpi-card__meta"><span>Quantité = 0</span><span class="kpi-card__status kpi-card__status--danger">' +
+      (outOfStockCount > 0 ? 'Prioritaire' : 'Aucune') +
+      '</span></div>' +
       '</article>' +
       '</div>' +
       '<section class="panel-card" aria-labelledby="inv-table-title">' +
       '<div class="panel-card__header">' +
       '<div>' +
-      '<h2 class="panel-card__title" id="inv-table-title">Catalogue produits (' +
+      '<h2 class="panel-card__title" id="inv-table-title">Catalogue &amp; Niveaux de stock (' +
       filteredProducts.length +
       ')</h2>' +
-      '<p class="panel-card__subtitle">Ajustez le stock en un clic (&minus; / +) ou filtrez par catégorie et alertes.</p>' +
+      '<p class="panel-card__subtitle">Ajustez les quantités en direct (+ / &minus;) ou filtrez par catégorie.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="inv-local-search" class="clients-toolbar__search" placeholder="Réf., produit, marque..." value="' +
+      '<input type="search" id="inv-local-search" class="clients-toolbar__search" placeholder="Filtrer SKU, marque, matière..." value="' +
       escapeHtml(localState.localSearch) +
       '">' +
-      '<button type="button" id="inv-low-stock-toggle" class="filter-pill' +
+      '<button type="button" class="filter-pill' +
       (localState.lowStockOnly ? ' is-active' : '') +
-      '">Alertes stock bas (' +
+      '" id="inv-low-stock-toggle">Stock bas uniquement (' +
       lowStockProducts.length +
       ')</button>' +
       '</div>' +
@@ -367,12 +501,12 @@
       '<thead>' +
       '<tr>' +
       '<th>SKU</th>' +
-      '<th>Produit &amp; Marque</th>' +
+      '<th>Produit, Marque &amp; Détails</th>' +
       '<th>Catégorie</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Prix unitaire</th>' +
       '<th>Stock</th>' +
-      '<th>Seuil</th>' +
+      '<th>Seuil min.</th>' +
       '<th>État</th>' +
       '<th>Actions</th>' +
       '</tr>' +
@@ -395,9 +529,9 @@
       });
     }
 
-    var searchInput = container.querySelector('#inv-local-search');
-    if (searchInput) {
-      searchInput.addEventListener('input', function (e) {
+    var localSearchInput = container.querySelector('#inv-local-search');
+    if (localSearchInput) {
+      localSearchInput.addEventListener('input', function (e) {
         localState.localSearch = e.target.value;
         renderInventoryPage(container, state, handlers);
         var restored = container.querySelector('#inv-local-search');
@@ -423,31 +557,37 @@
       });
     });
 
-    function adjustStock(pid, delta) {
-      var target = allProducts.find(function (p) {
-        return p.id === pid;
-      });
-      if (!target) {
-        return;
-      }
-      var nextQty = Math.max(0, Number(target.stock_qty || 0) + delta);
-      fb.localDb.update(fb.COLLECTIONS.PRODUCTS, pid, { stock_qty: nextQty }).then(function () {
-        if (handlers && handlers.onNotify) {
-          handlers.onNotify(target.sku + ' : stock mis à jour (' + nextQty + ').');
-        }
-        renderInventoryPage(container, state, handlers);
-      });
-    }
-
     container.querySelectorAll('[data-stock-dec]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        adjustStock(btn.getAttribute('data-stock-dec'), -1);
+        var pid = btn.getAttribute('data-stock-dec');
+        var item = allProducts.find(function (p) {
+          return p.id === pid;
+        });
+        if (!item) return;
+        var nextQty = Math.max(0, Number(item.stock_qty || 0) - 1);
+        fb.localDb.update(fb.COLLECTIONS.PRODUCTS, pid, { stock_qty: nextQty }).then(function () {
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify('Stock « ' + item.name + ' » : ' + nextQty + ' unité(s).');
+          }
+          renderInventoryPage(container, state, handlers);
+        });
       });
     });
 
     container.querySelectorAll('[data-stock-inc]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        adjustStock(btn.getAttribute('data-stock-inc'), 1);
+        var pid = btn.getAttribute('data-stock-inc');
+        var item = allProducts.find(function (p) {
+          return p.id === pid;
+        });
+        if (!item) return;
+        var nextQty = Number(item.stock_qty || 0) + 1;
+        fb.localDb.update(fb.COLLECTIONS.PRODUCTS, pid, { stock_qty: nextQty }).then(function () {
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify('Stock « ' + item.name + ' » : ' + nextQty + ' unité(s).');
+          }
+          renderInventoryPage(container, state, handlers);
+        });
       });
     });
 
@@ -466,7 +606,7 @@
           return p.id === pid;
         });
         var label = target ? target.name : pid;
-        if (window.confirm('Supprimer le produit « ' + label + ' » du catalogue local ?')) {
+        if (window.confirm('Supprimer le produit « ' + label + ' » du catalogue ?')) {
           fb.localDb.remove(fb.COLLECTIONS.PRODUCTS, pid).then(function () {
             if (handlers && handlers.onNotify) {
               handlers.onNotify('Produit « ' + label + ' » supprimé.');
@@ -497,6 +637,50 @@
         });
       }
 
+      var catSelect = container.querySelector('#inv-category');
+      var brandSelect = container.querySelector('#inv-brand');
+      var specSelect = container.querySelector('#inv-spec-type');
+      var matSelect = container.querySelector('#inv-material');
+      var extraSelect = container.querySelector('#inv-mount-range');
+
+      function refreshCategoryDropdowns() {
+        if (!catSelect) return;
+        var catVal = catSelect.value;
+        var brandVal = brandSelect ? brandSelect.value : '';
+        var nextCfg = getCategoryFieldConfig(catVal, brandVal);
+
+        if (brandSelect) {
+          brandSelect.innerHTML = buildOptionsHtml(nextCfg.brands, brandVal, '-- Sélectionner --');
+        }
+        var specLbl = container.querySelector('#inv-spec-type-label');
+        if (specLbl) specLbl.textContent = nextCfg.specLabel;
+        if (specSelect) {
+          specSelect.innerHTML = buildOptionsHtml(nextCfg.specs, '', '-- Sélectionner --');
+        }
+        var matLbl = container.querySelector('#inv-material-label');
+        if (matLbl) matLbl.textContent = nextCfg.materialLabel;
+        if (matSelect) {
+          matSelect.innerHTML = buildOptionsHtml(nextCfg.materials, '', '-- Sélectionner --');
+        }
+        var extraLbl = container.querySelector('#inv-mount-range-label');
+        if (extraLbl) extraLbl.textContent = nextCfg.extraLabel;
+        if (extraSelect) {
+          extraSelect.innerHTML = buildOptionsHtml(nextCfg.extras, '', '-- Sélectionner --');
+        }
+      }
+
+      if (catSelect) {
+        catSelect.addEventListener('change', refreshCategoryDropdowns);
+      }
+      if (brandSelect) {
+        brandSelect.addEventListener('change', function () {
+          if (catSelect && catSelect.value === 'Verre' && extraSelect) {
+            var ranges = LENS_RANGES_BY_BRAND[brandSelect.value] || ALL_LENS_RANGES;
+            extraSelect.innerHTML = buildOptionsHtml(ranges, '', '-- Sélectionner --');
+          }
+        });
+      }
+
       var form = container.querySelector('#inv-form');
       if (form) {
         form.addEventListener('submit', function (e) {
@@ -504,8 +688,11 @@
           var payload = {
             sku: container.querySelector('#inv-sku').value.trim().toUpperCase(),
             category: container.querySelector('#inv-category').value,
+            brand: container.querySelector('#inv-brand').value,
+            spec_type: container.querySelector('#inv-spec-type').value,
+            material: container.querySelector('#inv-material').value,
+            mount_or_range: container.querySelector('#inv-mount-range').value,
             name: container.querySelector('#inv-name').value.trim(),
-            brand: container.querySelector('#inv-brand').value.trim(),
             store_id: container.querySelector('#inv-store').value,
             unit_price_mad: Math.max(0, Number(container.querySelector('#inv-price').value || 0)),
             stock_qty: Math.max(0, parseInt(container.querySelector('#inv-qty').value || '0', 10)),

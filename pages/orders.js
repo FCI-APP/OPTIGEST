@@ -1,13 +1,85 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Module 06 : Commandes
-   Création et suivi de bout en bout des commandes optiques en MAD
-   (Avance payée -> En atelier -> Prête -> Livrée), stockage local.
+   OPTIGEST v3.0 — Commandes
+   Création et suivi de bout en bout des commandes optiques en MAD.
+   Synchronisé avec Prescriptions et équipé de listes déroulantes identiques
+   (monture, verres, verrier, gamme, statut) pour faciliter la saisie.
    ========================================================================== */
 
 (function () {
   'use strict';
 
-  var STATUSES = ['Toutes', 'Avance payée', 'En atelier', 'Prête', 'Livrée'];
+  var STATUSES = [
+    'Toutes',
+    'En attente',
+    'Commandée au laboratoire',
+    'En cours de montage',
+    'Prête en magasin',
+    'Livrée',
+    'Avance payée',
+    'En atelier',
+    'Prête'
+  ];
+
+  var ORDER_FORM_STATUSES = [
+    'En attente',
+    'Commandée au laboratoire',
+    'En cours de montage',
+    'Prête en magasin',
+    'Livrée',
+    'Avance payée',
+    'En atelier',
+    'Prête'
+  ];
+
+  var FRAME_BRAND_OPTIONS = [
+    'Ray-Ban', 'Emporio Armani', 'Ralph Lauren', 'Carrera', 'Police',
+    'Polaroid', 'Gucci', 'Dolce & Gabbana', 'Marc Jacobs', 'Hugo Boss',
+    'Guess', 'Etnia Barcelona', 'Götti', 'Lunor', 'Jacques Durand',
+    'Clément Lunetier', 'Oliver Goldsmith', 'Julbo', 'Maui Jim',
+    'Vuarnet', 'Randolph', 'Autre'
+  ];
+
+  var FRAME_MATERIAL_OPTIONS = [
+    'Acétate', 'Métal', 'Titane', 'Injecté', 'Combinée (Acétate/Métal)', 'Bois / Corne'
+  ];
+
+  var FRAME_MOUNT_TYPE_OPTIONS = ['Cerclé', 'Demi-cerclé (Nylor)', 'Percé'];
+
+  var LENS_TYPE_OPTIONS = [
+    'Unifocal loin', 'Unifocal près', 'Progressif', 'Dégressif / Bureau',
+    'Freination myopie', 'Solaire à la vue', 'Plan (sans correction)'
+  ];
+
+  var LENS_MATERIAL_OPTIONS = [
+    'Organique 1.5', 'Organique 1.6', 'Organique 1.67', 'Organique 1.74', 'Polycarbonate', 'Minéral'
+  ];
+
+  var LENS_BRAND_OPTIONS = [
+    'Essilor', 'Zeiss', 'Hoya', 'Rodenstock', 'Nikon', 'Seiko',
+    'Novacel', 'Optiswiss', 'Kodak', 'Indo', 'Shamir', 'Autre'
+  ];
+
+  var ALL_LENS_RANGES = [
+    'Varilux', 'Eyezen', 'Crizal', 'Stellest', 'Transitions', 'SmartLife',
+    'DriveSafe', 'MyoCare', 'DuraVision', 'Hoyalux iD', 'MiYOSMART',
+    'Hi-Vision', 'Sensity', 'B.I.G. EXACT', 'SRC', 'Volcane',
+    'Leica Eyecare', 'SWISSVARIO', 'NEARIS', 'SMYLE', 'Autre'
+  ];
+
+  var LENS_RANGES_BY_BRAND = {
+    Essilor: ['Varilux', 'Eyezen', 'Crizal', 'Stellest', 'Transitions', 'Autre'],
+    Zeiss: ['SmartLife', 'DriveSafe', 'MyoCare', 'DuraVision', 'Autre'],
+    Hoya: ['Hoyalux iD', 'MiYOSMART', 'Hi-Vision', 'Sensity', 'Autre'],
+    Rodenstock: ['B.I.G. EXACT', 'Autre'],
+    Nikon: ['Transitions', 'Autre'],
+    Seiko: ['SRC', 'Autre'],
+    Novacel: ['Volcane', 'Leica Eyecare', 'Autre'],
+    Optiswiss: ['SWISSVARIO', 'Autre'],
+    Kodak: ['Transitions', 'Autre'],
+    Indo: ['NEARIS', 'SMYLE', 'Autre'],
+    Shamir: ['Autre'],
+    Autre: ALL_LENS_RANGES
+  };
 
   var localState = {
     statusFilter: 'Toutes',
@@ -24,6 +96,14 @@
       .replace(/"/g, '&quot;');
   }
 
+  function formatDateFr(ymd) {
+    if (!ymd || ymd.length < 10) {
+      return ymd || '—';
+    }
+    if (ymd.indexOf('/') !== -1) return ymd;
+    return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
+  }
+
   function todayFr() {
     var d = new Date();
     var y = d.getFullYear();
@@ -32,15 +112,36 @@
     return day + '/' + m + '/' + y;
   }
 
+  function buildOptionsHtml(list, selectedValue, placeholder) {
+    var html = '';
+    if (placeholder != null) {
+      html += '<option value="">' + escapeHtml(placeholder) + '</option>';
+    }
+    var found = false;
+    list.forEach(function (opt) {
+      var sel = String(opt) === String(selectedValue || '') ? ' selected' : '';
+      if (sel) found = true;
+      html += '<option value="' + escapeHtml(opt) + '"' + sel + '>' + escapeHtml(opt) + '</option>';
+    });
+    if (selectedValue && !found) {
+      html += '<option value="' + escapeHtml(selectedValue) + '" selected>' + escapeHtml(selectedValue) + '</option>';
+    }
+    return html;
+  }
+
   function getStatusClass(status) {
     switch (status) {
       case 'Livrée':
         return 'status-badge--livree';
       case 'Prête':
+      case 'Prête en magasin':
         return 'status-badge--prete';
       case 'En atelier':
+      case 'En cours de montage':
+      case 'Commandée au laboratoire':
         return 'status-badge--atelier';
       case 'Avance payée':
+      case 'En attente':
         return 'status-badge--acompte';
       default:
         return 'status-badge--prete';
@@ -49,6 +150,14 @@
 
   function getNextStatus(current) {
     switch (current) {
+      case 'En attente':
+        return 'Commandée au laboratoire';
+      case 'Commandée au laboratoire':
+        return 'En cours de montage';
+      case 'En cours de montage':
+        return 'Prête en magasin';
+      case 'Prête en magasin':
+        return 'Livrée';
       case 'Avance payée':
         return 'En atelier';
       case 'En atelier':
@@ -67,6 +176,7 @@
     var isBlocked = o.is_blocked != null ? Boolean(o.is_blocked) : o.dueState === 'blocked';
     return {
       id: o.id || 'ord_' + String(idx + 1).padStart(3, '0'),
+      source: 'orders',
       tenant_id: o.tenant_id || 'demo-tenant',
       store_id: o.store_id || o.storeId || 'MAG-A',
       storeName: o.storeName || o.store_id || o.storeId || 'Magasin A',
@@ -74,13 +184,29 @@
       client_id: o.client_id || '',
       client: o.client || o.client_name || 'Client',
       equipment: o.equipment || o.equipment_summary || '',
+      frame_brand: o.frame_brand || '',
+      frame_material: o.frame_material || '',
+      frame_mount_type: o.frame_mount_type || '',
+      lens_type: o.lens_type || '',
+      lens_material: o.lens_material || '',
+      lens_brand: o.lens_brand || '',
+      lens_range: o.lens_range || '',
       totalMad: total,
       paidMad: paid,
       dueMad: due,
       dueState: due <= 0 ? 'zero' : isBlocked ? 'blocked' : 'pending',
       date: o.date || o.order_date || todayFr(),
-      status: o.status || 'Avance payée'
+      status: o.status || 'En attente'
     };
+  }
+
+  function formatEquipmentFromParts(parts) {
+    var framePart = [parts.frame_brand, parts.frame_material, parts.frame_mount_type].filter(Boolean).join(' · ');
+    var lensPart = [parts.lens_type, parts.lens_material, parts.lens_brand, parts.lens_range].filter(Boolean).join(' · ');
+    if (framePart && lensPart) return 'Monture: ' + framePart + ' | Verres: ' + lensPart;
+    if (framePart) return 'Monture: ' + framePart;
+    if (lensPart) return 'Verres: ' + lensPart;
+    return '';
   }
 
   function ensureOrdersSeeded() {
@@ -96,6 +222,45 @@
       return seeded;
     }
     return existing.map(normalizeOrder);
+  }
+
+  function getPrescriptionOrders() {
+    var fb = window.OPTIGEST_FIREBASE;
+    var data = window.OPTIGEST_DATA;
+    var raw = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) : (data.PRESCRIPTIONS || []);
+    return (raw || [])
+      .filter(function (p) {
+        return Number(p.total_ttc || 0) > 0 || p.frame_brand || p.lens_type;
+      })
+      .map(function (p) {
+        var total = Number(p.total_ttc || 0);
+        var paid = Number(p.advance_paid || 0);
+        var due = Number(p.balance_due != null ? p.balance_due : Math.max(0, total - paid));
+        return {
+          id: p.id,
+          source: 'prescriptions',
+          tenant_id: p.tenant_id || 'demo-tenant',
+          store_id: p.store_id || 'MAG-A',
+          storeName: p.store_id || 'MAG-A',
+          ref: 'PRS-' + String(p.id || '').slice(-6).toUpperCase(),
+          client_id: p.client_id || '',
+          client: p.client_name || 'Client',
+          equipment: formatEquipmentFromParts(p) || 'Équipement prescription',
+          frame_brand: p.frame_brand || '',
+          frame_material: p.frame_material || '',
+          frame_mount_type: p.frame_mount_type || '',
+          lens_type: p.lens_type || '',
+          lens_material: p.lens_material || '',
+          lens_brand: p.lens_brand || '',
+          lens_range: p.lens_range || '',
+          totalMad: total,
+          paidMad: paid,
+          dueMad: due,
+          dueState: due <= 0 ? 'zero' : 'pending',
+          date: formatDateFr(p.order_date || p.visit_date || p.prescription_date),
+          status: p.order_status || 'En attente'
+        };
+      });
   }
 
   function getClientsList() {
@@ -141,18 +306,27 @@
       storeMap[s.id] = s.shortName || s.name;
     });
 
-    var allOrders = ensureOrdersSeeded();
+    var manualOrders = ensureOrdersSeeded();
+    var prsOrders = getPrescriptionOrders();
+    var allOrders = prsOrders.concat(manualOrders);
     var allClients = getClientsList();
+
     var storeOrders = allOrders.filter(function (o) {
       return state.storeId === 'ALL' || o.store_id === state.storeId;
     });
 
     var workshopCount = storeOrders.filter(function (o) {
-      return o.status === 'En atelier' || o.status === 'Avance payée';
+      return (
+        o.status === 'En atelier' ||
+        o.status === 'Avance payée' ||
+        o.status === 'En attente' ||
+        o.status === 'Commandée au laboratoire' ||
+        o.status === 'En cours de montage'
+      );
     }).length;
 
     var readyCount = storeOrders.filter(function (o) {
-      return o.status === 'Prête';
+      return o.status === 'Prête' || o.status === 'Prête en magasin';
     }).length;
 
     var totalAmountMad = storeOrders.reduce(function (sum, o) {
@@ -248,16 +422,20 @@
             (nextStatus
               ? '<button type="button" class="btn btn--primary btn--sm" data-ord-advance="' +
                 escapeHtml(o.id) +
+                '" data-ord-source="' +
+                escapeHtml(o.source) +
                 '">&rarr; ' +
                 escapeHtml(nextStatus) +
                 '</button>'
               : '') +
-            '<button type="button" class="btn btn--secondary btn--sm" data-ord-edit="' +
-            escapeHtml(o.id) +
-            '">Modifier</button>' +
-            '<button type="button" class="btn btn--danger-outline btn--sm" data-ord-delete="' +
-            escapeHtml(o.id) +
-            '">Supprimer</button>' +
+            (o.source === 'orders'
+              ? '<button type="button" class="btn btn--secondary btn--sm" data-ord-edit="' +
+                escapeHtml(o.id) +
+                '">Modifier</button>' +
+                '<button type="button" class="btn btn--secondary btn--sm" data-ord-delete="' +
+                escapeHtml(o.id) +
+                '">Supprimer</button>'
+              : '') +
             '</div>' +
             '</td>' +
             '</tr>'
@@ -305,12 +483,13 @@
       })
       .join('');
 
-    var statusOptionsHtml = STATUSES.slice(1)
-      .map(function (st) {
-        var sel = editingItem && editingItem.status === st ? ' selected' : '';
-        return '<option value="' + escapeHtml(st) + '"' + sel + '>' + escapeHtml(st) + '</option>';
-      })
-      .join('');
+    var statusOptionsHtml = ORDER_FORM_STATUSES.map(function (st) {
+      var sel = editingItem && editingItem.status === st ? ' selected' : '';
+      return '<option value="' + escapeHtml(st) + '"' + sel + '>' + escapeHtml(st) + '</option>';
+    }).join('');
+
+    var curLensBrand = editingItem ? editingItem.lens_brand || '' : '';
+    var curLensRanges = LENS_RANGES_BY_BRAND[curLensBrand] || ALL_LENS_RANGES;
 
     var modalHtml = localState.modalOpen
       ? '<div class="modal-backdrop" id="ord-modal-backdrop">' +
@@ -336,6 +515,54 @@
         '</select>' +
         '</div>' +
         '<div class="auth-form__field">' +
+        '<label for="ord-frame-brand">Marque de monture</label>' +
+        '<select id="ord-frame-brand">' +
+        buildOptionsHtml(FRAME_BRAND_OPTIONS, editingItem ? editingItem.frame_brand : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-frame-material">Matière monture</label>' +
+        '<select id="ord-frame-material">' +
+        buildOptionsHtml(FRAME_MATERIAL_OPTIONS, editingItem ? editingItem.frame_material : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-frame-mount">Type de montage</label>' +
+        '<select id="ord-frame-mount">' +
+        buildOptionsHtml(FRAME_MOUNT_TYPE_OPTIONS, editingItem ? editingItem.frame_mount_type : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-lens-type">Type de verre</label>' +
+        '<select id="ord-lens-type">' +
+        buildOptionsHtml(LENS_TYPE_OPTIONS, editingItem ? editingItem.lens_type : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-lens-material">Matière et indice verre</label>' +
+        '<select id="ord-lens-material">' +
+        buildOptionsHtml(LENS_MATERIAL_OPTIONS, editingItem ? editingItem.lens_material : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-lens-brand">Marque du verre / Verrier</label>' +
+        '<select id="ord-lens-brand">' +
+        buildOptionsHtml(LENS_BRAND_OPTIONS, curLensBrand, '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-lens-range">Gamme du verre</label>' +
+        '<select id="ord-lens-range">' +
+        buildOptionsHtml(curLensRanges, editingItem ? editingItem.lens_range : '', '-- Sélectionner --') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
+        '<label for="ord-status">Statut</label>' +
+        '<select id="ord-status">' +
+        statusOptionsHtml +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
         '<label for="ord-total">Montant total (MAD) *</label>' +
         '<input type="number" id="ord-total" required min="0" step="1" placeholder="2800" value="' +
         escapeHtml(editingItem ? editingItem.totalMad : '') +
@@ -347,24 +574,10 @@
         escapeHtml(editingItem ? editingItem.paidMad : '0') +
         '">' +
         '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="ord-status">Statut</label>' +
-        '<select id="ord-status">' +
-        statusOptionsHtml +
-        '</select>' +
         '</div>' +
         '<div class="auth-form__field">' +
-        '<label for="ord-blocked" style="display:flex;align-items:center;gap:8px;margin-top:24px;cursor:pointer;">' +
-        '<input type="checkbox" id="ord-blocked" style="width:16px;height:16px;" ' +
-        (editingItem && editingItem.dueState === 'blocked' ? 'checked' : '') +
-        '>' +
-        '<span>Solde bloqué / retard</span>' +
-        '</label>' +
-        '</div>' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="ord-equipment">Équipement (monture + verres) *</label>' +
-        '<input type="text" id="ord-equipment" required placeholder="Ex. Monture acétate + Verres anti-reflet bleu" value="' +
+        '<label for="ord-equipment">Résumé équipement (auto-complété ou personnalisé)</label>' +
+        '<input type="text" id="ord-equipment" placeholder="Sélectionnez les listes ci-dessus ou précisez..." value="' +
         escapeHtml(editingItem ? editingItem.equipment : '') +
         '">' +
         '</div>' +
@@ -386,7 +599,7 @@
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="orders-heading">Commandes</h1>' +
       '</div>' +
-      '<p class="page-subtitle">Suivi des commandes optiques et avancement atelier pour <strong>' +
+      '<p class="page-subtitle">Suivi des commandes (synchronisé avec Prescriptions, listes harmonisées) pour <strong>' +
       escapeHtml(activeStore.name) +
       '</strong> (devise MAD).</p>' +
       '</div>' +
@@ -405,37 +618,37 @@
       '</span><span class="kpi-card__status kpi-card__status--primary">Dossiers actifs</span></div>' +
       '</article>' +
       '<article class="kpi-card kpi-card--warning">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">En cours / Atelier</span></div>' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">En atelier / Labo</span></div>' +
       '<div class="kpi-card__value tabular-nums">' +
       workshopCount +
       '</div>' +
-      '<div class="kpi-card__meta"><span>Avance payée &amp; atelier</span><span class="kpi-card__status kpi-card__status--warning">À préparer</span></div>' +
+      '<div class="kpi-card__meta"><span>Montage &amp; préparation</span><span class="kpi-card__status kpi-card__status--warning">En cours</span></div>' +
       '</article>' +
-      '<article class="kpi-card kpi-card--success">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Prêtes au retrait</span></div>' +
+      '<article class="kpi-card kpi-card--primary">' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">Prêtes en magasin</span></div>' +
       '<div class="kpi-card__value tabular-nums">' +
       readyCount +
       '</div>' +
-      '<div class="kpi-card__meta"><span>Contrôle validé</span><span class="kpi-card__status kpi-card__status--success">Disponibles</span></div>' +
+      '<div class="kpi-card__meta"><span>Contrôle validé</span><span class="kpi-card__status kpi-card__status--primary">Retrait client</span></div>' +
       '</article>' +
-      '<article class="kpi-card kpi-card--accent">' +
+      '<article class="kpi-card kpi-card--success">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Volume commandes</span></div>' +
       '<div class="kpi-card__value tabular-nums">' +
       escapeHtml(data.formatMad(totalAmountMad)) +
       '</div>' +
-      '<div class="kpi-card__meta"><span>Chiffre cumulé</span><span class="kpi-card__status kpi-card__status--primary">MAD</span></div>' +
+      '<div class="kpi-card__meta"><span>Total engagé</span><span class="kpi-card__status kpi-card__status--success">MAD</span></div>' +
       '</article>' +
       '</div>' +
       '<section class="panel-card" aria-labelledby="ord-table-title">' +
       '<div class="panel-card__header">' +
       '<div>' +
-      '<h2 class="panel-card__title" id="ord-table-title">Suivi des commandes (' +
+      '<h2 class="panel-card__title" id="ord-table-title">Liste des commandes (' +
       filteredOrders.length +
       ')</h2>' +
-      '<p class="panel-card__subtitle">Faites avancer le statut en 1 clic ou modifiez le dossier.</p>' +
+      '<p class="panel-card__subtitle">Faites évoluer le statut des dossiers en un clic ou filtrez par étape.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="ord-local-search" class="clients-toolbar__search" placeholder="Réf., client, équipement..." value="' +
+      '<input type="search" id="ord-local-search" class="clients-toolbar__search" placeholder="Filtrer réf., client, équipement..." value="' +
       escapeHtml(localState.localSearch) +
       '">' +
       '</div>' +
@@ -452,7 +665,7 @@
       '<th>Référence</th>' +
       '<th>Client &amp; Équipement</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
-      '<th>Montant</th>' +
+      '<th>Total</th>' +
       '<th>Reste dû</th>' +
       '<th>Date</th>' +
       '<th>Statut</th>' +
@@ -477,9 +690,9 @@
       });
     }
 
-    var searchInput = container.querySelector('#ord-local-search');
-    if (searchInput) {
-      searchInput.addEventListener('input', function (e) {
+    var localSearchInput = container.querySelector('#ord-local-search');
+    if (localSearchInput) {
+      localSearchInput.addEventListener('input', function (e) {
         localState.localSearch = e.target.value;
         renderOrdersPage(container, state, handlers);
         var restored = container.querySelector('#ord-local-search');
@@ -500,19 +713,28 @@
     container.querySelectorAll('[data-ord-advance]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var oid = btn.getAttribute('data-ord-advance');
-        var target = allOrders.find(function (o) {
+        var src = btn.getAttribute('data-ord-source');
+        var item = allOrders.find(function (o) {
           return o.id === oid;
         });
-        var nextSt = target ? getNextStatus(target.status) : null;
-        if (!target || !nextSt) {
-          return;
+        if (!item) return;
+        var next = getNextStatus(item.status);
+        if (!next) return;
+        if (src === 'prescriptions') {
+          fb.localDb.update(fb.COLLECTIONS.PRESCRIPTIONS, oid, { order_status: next }).then(function () {
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify('Commande ' + item.ref + ' passée au statut « ' + next + ' ».');
+            }
+            renderOrdersPage(container, state, handlers);
+          });
+        } else {
+          fb.localDb.update(fb.COLLECTIONS.ORDERS, oid, { status: next }).then(function () {
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify('Commande ' + item.ref + ' passée au statut « ' + next + ' ».');
+            }
+            renderOrdersPage(container, state, handlers);
+          });
         }
-        fb.localDb.update(fb.COLLECTIONS.ORDERS, oid, { status: nextSt }).then(function () {
-          if (handlers && handlers.onNotify) {
-            handlers.onNotify(target.ref + ' passée au statut « ' + nextSt + ' ».');
-          }
-          renderOrdersPage(container, state, handlers);
-        });
       });
     });
 
@@ -531,7 +753,7 @@
           return o.id === oid;
         });
         var label = target ? target.ref : oid;
-        if (window.confirm('Supprimer la commande « ' + label + ' » du stockage local ?')) {
+        if (window.confirm('Supprimer la commande « ' + label + ' » ?')) {
           fb.localDb.remove(fb.COLLECTIONS.ORDERS, oid).then(function () {
             if (handlers && handlers.onNotify) {
               handlers.onNotify('Commande « ' + label + ' » supprimée.');
@@ -562,6 +784,46 @@
         });
       }
 
+      var lensBrandEl = container.querySelector('#ord-lens-brand');
+      var lensRangeEl = container.querySelector('#ord-lens-range');
+      var equipInput = container.querySelector('#ord-equipment');
+
+      function syncEquipPreview() {
+        if (!equipInput) return;
+        var summary = formatEquipmentFromParts({
+          frame_brand: (container.querySelector('#ord-frame-brand') || {}).value,
+          frame_material: (container.querySelector('#ord-frame-material') || {}).value,
+          frame_mount_type: (container.querySelector('#ord-frame-mount') || {}).value,
+          lens_type: (container.querySelector('#ord-lens-type') || {}).value,
+          lens_material: (container.querySelector('#ord-lens-material') || {}).value,
+          lens_brand: (container.querySelector('#ord-lens-brand') || {}).value,
+          lens_range: (container.querySelector('#ord-lens-range') || {}).value
+        });
+        if (summary) {
+          equipInput.value = summary;
+        }
+      }
+
+      if (lensBrandEl && lensRangeEl) {
+        lensBrandEl.addEventListener('change', function () {
+          var ranges = LENS_RANGES_BY_BRAND[lensBrandEl.value] || ALL_LENS_RANGES;
+          lensRangeEl.innerHTML = buildOptionsHtml(ranges, '', '-- Sélectionner --');
+          syncEquipPreview();
+        });
+      }
+
+      [
+        '#ord-frame-brand',
+        '#ord-frame-material',
+        '#ord-frame-mount',
+        '#ord-lens-type',
+        '#ord-lens-material',
+        '#ord-lens-range'
+      ].forEach(function (sel) {
+        var el = container.querySelector(sel);
+        if (el) el.addEventListener('change', syncEquipPreview);
+      });
+
       var form = container.querySelector('#ord-form');
       if (form) {
         form.addEventListener('submit', function (e) {
@@ -570,23 +832,29 @@
           var clientObj = allClients.find(function (c) {
             return c.id === clientId;
           });
-          var storeId = container.querySelector('#ord-store').value;
           var totalMad = Math.max(0, Number(container.querySelector('#ord-total').value || 0));
           var paidMad = Math.max(0, Number(container.querySelector('#ord-paid').value || 0));
           var dueMad = Math.max(0, totalMad - paidMad);
-          var isBlocked = container.querySelector('#ord-blocked').checked;
+          var storeId = container.querySelector('#ord-store').value;
+          var equipVal = (container.querySelector('#ord-equipment').value || '').trim();
 
           var payload = {
             client_id: clientId,
             client: clientObj ? clientObj.full_name : 'Client',
             store_id: storeId,
             storeName: storeMap[storeId] || storeId,
-            equipment: container.querySelector('#ord-equipment').value.trim(),
+            frame_brand: container.querySelector('#ord-frame-brand').value,
+            frame_material: container.querySelector('#ord-frame-material').value,
+            frame_mount_type: container.querySelector('#ord-frame-mount').value,
+            lens_type: container.querySelector('#ord-lens-type').value,
+            lens_material: container.querySelector('#ord-lens-material').value,
+            lens_brand: container.querySelector('#ord-lens-brand').value,
+            lens_range: container.querySelector('#ord-lens-range').value,
+            equipment: equipVal || 'Équipement optique sur mesure',
             totalMad: totalMad,
             paidMad: paidMad,
             dueMad: dueMad,
-            dueState: dueMad <= 0 ? 'zero' : isBlocked ? 'blocked' : 'pending',
-            is_blocked: isBlocked,
+            dueState: dueMad <= 0 ? 'zero' : 'pending',
             status: container.querySelector('#ord-status').value,
             date: editingItem ? editingItem.date : todayFr()
           };
@@ -596,7 +864,7 @@
               localState.modalOpen = false;
               localState.editingId = null;
               if (handlers && handlers.onNotify) {
-                handlers.onNotify('Commande « ' + editingItem.ref + ' » mise à jour.');
+                handlers.onNotify('Commande mise à jour.');
               }
               renderOrdersPage(container, state, handlers);
             });
@@ -605,7 +873,7 @@
             fb.localDb.create(fb.COLLECTIONS.ORDERS, payload).then(function () {
               localState.modalOpen = false;
               if (handlers && handlers.onNotify) {
-                handlers.onNotify('Commande « ' + payload.ref + ' » créée.');
+                handlers.onNotify('Nouvelle commande ' + payload.ref + ' créée.');
               }
               renderOrdersPage(container, state, handlers);
             });
