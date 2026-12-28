@@ -541,21 +541,75 @@
       });
     }
 
-    if (elements.topbarDownloadInvoiceBtn) {
-      elements.topbarDownloadInvoiceBtn.addEventListener('click', function () {
-        if (window.OPTIGEST_INVOICE && window.OPTIGEST_INVOICE.downloadInvoicePdf) {
-          window.OPTIGEST_INVOICE.downloadInvoicePdf(state, showToast);
-        }
+    var downloadMenu = document.getElementById('topbar-download-menu');
+    var printMenu = document.getElementById('topbar-print-menu');
+
+    function closeInvoiceMenus() {
+      if (downloadMenu) {
+        downloadMenu.hidden = true;
+      }
+      if (printMenu) {
+        printMenu.hidden = true;
+      }
+      if (elements.topbarDownloadInvoiceBtn) {
+        elements.topbarDownloadInvoiceBtn.setAttribute('aria-expanded', 'false');
+      }
+      if (elements.topbarPrintInvoiceBtn) {
+        elements.topbarPrintInvoiceBtn.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    if (elements.topbarDownloadInvoiceBtn && downloadMenu) {
+      elements.topbarDownloadInvoiceBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var willOpen = downloadMenu.hidden;
+        closeInvoiceMenus();
+        downloadMenu.hidden = !willOpen;
+        elements.topbarDownloadInvoiceBtn.setAttribute('aria-expanded', String(willOpen));
       });
     }
 
-    if (elements.topbarPrintInvoiceBtn) {
-      elements.topbarPrintInvoiceBtn.addEventListener('click', function () {
-        if (window.OPTIGEST_INVOICE && window.OPTIGEST_INVOICE.printInvoicePdf) {
-          window.OPTIGEST_INVOICE.printInvoicePdf(state, showToast);
-        }
+    if (elements.topbarPrintInvoiceBtn && printMenu) {
+      elements.topbarPrintInvoiceBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var willOpen = printMenu.hidden;
+        closeInvoiceMenus();
+        printMenu.hidden = !willOpen;
+        elements.topbarPrintInvoiceBtn.setAttribute('aria-expanded', String(willOpen));
       });
     }
+
+    document.querySelectorAll('[data-invoice-action]').forEach(function (item) {
+      item.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var action = item.getAttribute('data-invoice-action');
+        var invoiceType = item.getAttribute('data-invoice-type') || 'definitive';
+        closeInvoiceMenus();
+        if (!window.OPTIGEST_INVOICE) {
+          return;
+        }
+        if (action === 'download' && window.OPTIGEST_INVOICE.downloadInvoicePdf) {
+          window.OPTIGEST_INVOICE.downloadInvoicePdf(state, showToast, invoiceType);
+        } else if (action === 'print' && window.OPTIGEST_INVOICE.printInvoicePdf) {
+          window.OPTIGEST_INVOICE.printInvoicePdf(state, showToast, invoiceType);
+        }
+      });
+    });
+
+    document.addEventListener('click', function (e) {
+      if (
+        !e.target.closest('#topbar-download-dropdown') &&
+        !e.target.closest('#topbar-print-dropdown')
+      ) {
+        closeInvoiceMenus();
+      }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        closeInvoiceMenus();
+      }
+    });
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {

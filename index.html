@@ -6,13 +6,13 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <meta name="optigest-version" content="20261228-4">
+  <meta name="optigest-version" content="20261228-5">
   <title>OPTIGEST v3.0 — Tableau de bord (Phase 1 Démo)</title>
   <meta name="description" content="OPTIGEST v3.0 Phase 1 : squelette d'interface responsive Prisme & Atelier et Tableau de bord démo en MAD pour magasins d'optique.">
   <link rel="icon" type="image/jpeg" href="assets/Logo_OPTIGEST.jpeg">
-  <link rel="stylesheet" href="css/tokens.css?v=20261228-4">
-  <link rel="stylesheet" href="css/layout.css?v=20261228-4">
-  <link rel="stylesheet" href="css/components.css?v=20261228-4">
+  <link rel="stylesheet" href="css/tokens.css?v=20261228-5">
+  <link rel="stylesheet" href="css/layout.css?v=20261228-5">
+  <link rel="stylesheet" href="css/components.css?v=20261228-5">
 </head>
 <body>
   <div class="app-shell">
@@ -94,8 +94,20 @@
             <span>Actualiser</span>
           </button>
           <button type="button" id="topbar-clear-btn" class="btn btn--secondary btn--sm" title="Vider les champs de la feuille active">Vider</button>
-          <button type="button" id="topbar-download-invoice-btn" class="btn btn--primary btn--sm" title="Télécharger la facture en PDF">Télécharger la facture en PDF</button>
-          <button type="button" id="topbar-print-invoice-btn" class="btn btn--secondary btn--sm" title="Imprimer la facture en PDF">Imprimer la facture en PDF</button>
+          <div class="topbar-dropdown" id="topbar-download-dropdown">
+            <button type="button" id="topbar-download-invoice-btn" class="btn btn--primary btn--sm" aria-haspopup="true" aria-expanded="false" title="Télécharger la facture en PDF">Télécharger la facture en PDF ▾</button>
+            <div class="topbar-dropdown__menu" id="topbar-download-menu" role="menu" hidden>
+              <button type="button" class="topbar-dropdown__item" role="menuitem" data-invoice-action="download" data-invoice-type="provisoire">Facture provisoire</button>
+              <button type="button" class="topbar-dropdown__item" role="menuitem" data-invoice-action="download" data-invoice-type="definitive">Facture définitive</button>
+            </div>
+          </div>
+          <div class="topbar-dropdown" id="topbar-print-dropdown">
+            <button type="button" id="topbar-print-invoice-btn" class="btn btn--secondary btn--sm" aria-haspopup="true" aria-expanded="false" title="Imprimer la facture en PDF">Imprimer la facture en PDF ▾</button>
+            <div class="topbar-dropdown__menu" id="topbar-print-menu" role="menu" hidden>
+              <button type="button" class="topbar-dropdown__item" role="menuitem" data-invoice-action="print" data-invoice-type="provisoire">Facture provisoire</button>
+              <button type="button" class="topbar-dropdown__item" role="menuitem" data-invoice-action="print" data-invoice-type="definitive">Facture définitive</button>
+            </div>
+          </div>
           <button type="button" id="logout-btn" class="btn btn--secondary btn--sm" hidden>Déconnexion</button>
         </div>
       </header>
@@ -192,21 +204,21 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="js/demo-data.js?v=20261228-4"></script>
-  <script src="js/firebase-client.js?v=20261228-4"></script>
-  <script src="js/chart.js?v=20261228-4"></script>
-  <script src="pages/dashboard.js?v=20261228-4"></script>
-  <script src="pages/clients.js?v=20261228-4"></script>
-  <script src="pages/client-file.js?v=20261228-4"></script>
-  <script src="pages/prescriptions.js?v=20261228-4"></script>
-  <script src="pages/inventory.js?v=20261228-4"></script>
-  <script src="pages/orders.js?v=20261228-4"></script>
-  <script src="pages/payments.js?v=20261228-4"></script>
-  <script src="pages/accounting.js?v=20261228-4"></script>
-  <script src="pages/deliveries.js?v=20261228-4"></script>
-  <script src="pages/module-shell.js?v=20261228-4"></script>
+  <script src="js/demo-data.js?v=20261228-5"></script>
+  <script src="js/firebase-client.js?v=20261228-5"></script>
+  <script src="js/chart.js?v=20261228-5"></script>
+  <script src="pages/dashboard.js?v=20261228-5"></script>
+  <script src="pages/clients.js?v=20261228-5"></script>
+  <script src="pages/client-file.js?v=20261228-5"></script>
+  <script src="pages/prescriptions.js?v=20261228-5"></script>
+  <script src="pages/inventory.js?v=20261228-5"></script>
+  <script src="pages/orders.js?v=20261228-5"></script>
+  <script src="pages/payments.js?v=20261228-5"></script>
+  <script src="pages/accounting.js?v=20261228-5"></script>
+  <script src="pages/deliveries.js?v=20261228-5"></script>
+  <script src="pages/module-shell.js?v=20261228-5"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="js/invoice-pdf.js?v=20261228-4"></script>
-  <script src="js/app.js?v=20261228-4"></script>
+  <script src="js/invoice-pdf.js?v=20261228-5"></script>
+  <script src="js/app.js?v=20261228-5"></script>
 </body>
 </html>

@@ -125,7 +125,7 @@
     };
   }
 
-  function buildInvoiceModel(state) {
+  function buildInvoiceModel(state, invoiceType) {
     var pages = window.OPTIGEST_PAGES || {};
     var source = typeof pages.getPrescriptionsInvoiceData === 'function'
       ? pages.getPrescriptionsInvoiceData()
@@ -144,9 +144,14 @@
       balanceDue: 0
     };
 
+    var isProvisoire = invoiceType === 'provisoire';
+    var invoiceTypeTitle = isProvisoire ? 'FACTURE PROVISOIRE' : 'FACTURE DÉFINITIVE';
+    var invoiceTypeLabel = isProvisoire ? 'Facture provisoire' : 'Facture définitive';
+
     var store = getStoreLegalInfo(state);
     var issueDate = form.visit_date || form.order_date || todayYmd();
-    var invoiceNumber = 'FAC-' + issueDate.replace(/-/g, '') + '-' + String(Date.now()).slice(-4);
+    var prefix = isProvisoire ? 'FP-' : 'FAC-';
+    var invoiceNumber = prefix + issueDate.replace(/-/g, '') + '-' + String(Date.now()).slice(-4);
 
     var priceFrame = Math.max(0, toNum(form.price_frame));
     var priceOd = Math.max(0, toNum(form.price_lens_od));
@@ -225,6 +230,9 @@
       : (form.insurance || 'Aucune');
 
     return {
+      invoiceType: isProvisoire ? 'provisoire' : 'definitive',
+      invoiceTypeTitle: invoiceTypeTitle,
+      invoiceTypeLabel: invoiceTypeLabel,
       invoiceNumber: invoiceNumber,
       issueDate: issueDate,
       orderDate: form.order_date || '',
@@ -313,12 +321,13 @@
       '<p>Tél : ' + escapeHtml(inv.store.phone) + ' · Email : ' + escapeHtml(inv.store.email) + '</p>' +
       '</div>' +
       '<div class="inv-meta">' +
-      '<div class="inv-title">FACTURE</div>' +
+      '<div class="inv-title">' + escapeHtml(inv.invoiceTypeTitle) + '</div>' +
+      '<p><strong>Statut facture :</strong> ' + escapeHtml(inv.invoiceTypeLabel) + '</p>' +
       '<p><strong>N° Facture :</strong> ' + escapeHtml(inv.invoiceNumber) + '</p>' +
       '<p><strong>Date d’émission :</strong> ' + escapeHtml(fmtDateFr(inv.issueDate)) + '</p>' +
       (inv.orderDate ? '<p><strong>Date de commande :</strong> ' + escapeHtml(fmtDateFr(inv.orderDate)) + '</p>' : '') +
       (inv.estimatedDeliveryDate ? '<p><strong>Livraison estimée :</strong> ' + escapeHtml(fmtDateFr(inv.estimatedDeliveryDate)) + '</p>' : '') +
-      '<p><strong>Statut :</strong> ' + escapeHtml(inv.orderStatus) + '</p>' +
+      '<p><strong>Statut commande :</strong> ' + escapeHtml(inv.orderStatus) + '</p>' +
       '</div>' +
       '</div>' +
       '<div class="inv-parties">' +
@@ -404,8 +413,8 @@
     }, 250);
   }
 
-  function downloadInvoicePdf(state, onNotify) {
-    var inv = buildInvoiceModel(state);
+  function downloadInvoicePdf(state, onNotify, invoiceType) {
+    var inv = buildInvoiceModel(state, invoiceType);
     if (!inv) {
       if (onNotify) {
         onNotify('Veuillez saisir ou charger un client (Nom & Prénom) dans Prescriptions avant de télécharger la facture.');
@@ -415,7 +424,7 @@
 
     if (!window.jspdf || !window.jspdf.jsPDF) {
       if (onNotify) {
-        onNotify('Ouverture de l’aperçu PDF pour enregistrement...');
+        onNotify('Ouverture de l’aperçu PDF (' + inv.invoiceTypeLabel + ') pour enregistrement...');
       }
       printViaIframe(buildPrintableHtml(inv));
       return;
@@ -431,9 +440,9 @@
     doc.setTextColor(15, 92, 110);
     doc.text(inv.store.companyName, 14, y);
 
-    doc.setFontSize(18);
+    doc.setFontSize(15);
     doc.setTextColor(252, 117, 25);
-    doc.text('FACTURE', 196, y, { align: 'right' });
+    doc.text(inv.invoiceTypeTitle, 196, y, { align: 'right' });
 
     y += 6;
     doc.setFont('helvetica', 'normal');
@@ -448,7 +457,7 @@
 
     y += 5;
     doc.text('Tél : ' + inv.store.phone + ' · ' + inv.store.email, 14, y);
-    doc.text('Statut : ' + inv.orderStatus, 196, y, { align: 'right' });
+    doc.text('Statut facture : ' + inv.invoiceTypeLabel + ' · ' + inv.orderStatus, 196, y, { align: 'right' });
 
     y += 4;
     doc.setDrawColor(252, 117, 25);
@@ -585,15 +594,16 @@
     );
 
     var safeName = inv.client.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
-    doc.save('Facture_' + safeName + '_' + inv.invoiceNumber + '.pdf');
+    var filePrefix = inv.invoiceType === 'provisoire' ? 'Facture_provisoire_' : 'Facture_definitive_';
+    doc.save(filePrefix + safeName + '_' + inv.invoiceNumber + '.pdf');
 
     if (onNotify) {
-      onNotify('Facture PDF téléchargée : ' + inv.invoiceNumber);
+      onNotify(inv.invoiceTypeLabel + ' téléchargée : ' + inv.invoiceNumber);
     }
   }
 
-  function printInvoicePdf(state, onNotify) {
-    var inv = buildInvoiceModel(state);
+  function printInvoicePdf(state, onNotify, invoiceType) {
+    var inv = buildInvoiceModel(state, invoiceType);
     if (!inv) {
       if (onNotify) {
         onNotify('Veuillez saisir ou charger un client (Nom & Prénom) dans Prescriptions avant d’imprimer la facture.');
@@ -602,7 +612,7 @@
     }
     printViaIframe(buildPrintableHtml(inv));
     if (onNotify) {
-      onNotify('Préparation de l’impression PDF pour la facture ' + inv.invoiceNumber + '...');
+      onNotify('Préparation de l’impression PDF (' + inv.invoiceTypeLabel + ') : ' + inv.invoiceNumber + '...');
     }
   }
 
