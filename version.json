@@ -1,6 +1,6 @@
 {
-  "version": "20261228-15",
-  "updated_at": "2026-12-28T14:10:00Z",
+  "version": "20261228-16",
+  "updated_at": "2026-12-28T14:30:00Z",
   "modules_active": [
     "prescriptions",
     "clients",
@@ -10,6 +10,7 @@
     "payments",
     "accounting",
     "bdd",
-    "dashboard"
+    "dashboard",
+    "reminders"
   ]
 }

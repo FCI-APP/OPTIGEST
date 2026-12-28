@@ -331,6 +331,12 @@
           showToast(msg);
         }
       });
+    } else if (currentModule.id === 'reminders' && pages.renderRemindersPage) {
+      pages.renderRemindersPage(elements.mainContent, state, {
+        onNotify: function (msg) {
+          showToast(msg);
+        }
+      });
     } else {
       pages.renderModuleShell(elements.mainContent, currentModule, state, {
         onNavigate: function (targetModuleId) {
@@ -645,7 +651,7 @@
       });
     }
 
-    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'accounting', 'deliveries', 'bdd'];
+    var searchableModules = ['dashboard', 'clients', 'prescriptions', 'inventory', 'orders', 'payments', 'accounting', 'deliveries', 'bdd', 'reminders'];
 
     if (elements.searchInput) {
       elements.searchInput.addEventListener('input', function (e) {

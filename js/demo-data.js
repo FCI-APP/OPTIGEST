@@ -104,12 +104,12 @@
     },
     {
       id: 'reminders',
-      code: 'Module 10',
+      code: 'Module 11',
       label: 'Rappels WhatsApp & SMS',
-      status: 'next',
+      status: 'active',
       icon: ICONS.reminders,
-      plannedPhase: 'Phase suivante',
-      description: 'Relances automatisées et manuelles pour commandes prêtes, échéances et rendez-vous d’ajustage.'
+      plannedPhase: 'Module actif (stockage local)',
+      description: 'Relances WhatsApp et SMS pour commandes prêtes, échéances et rendez-vous d’ajustage.'
     },
     {
       id: 'ai-agent',
@@ -940,6 +940,89 @@
     { id: 'sup_008', tenant_id: 'demo-tenant', store_id: 'MAG-B', date: '2026-11-20', supplier_name: 'Essilor Maroc', invoice_ref: 'FRN-ESS-4219', total_mad: 3100, paid_mad: 3100, payment_method: 'Virement', status: 'Payé' }
   ];
 
+  var REMINDERS = [
+    {
+      id: 'rem_001',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      order_ref: 'CMD-2026-1048',
+      client_id: 'cli_001',
+      client_name: 'Salma Benali',
+      phone: '0661-248910',
+      visit_date: '2026-12-27',
+      channel: 'WhatsApp',
+      reminder_type: 'Commande prête',
+      scheduled_date: '2026-12-28',
+      due_mad: 0,
+      status: 'À envoyer',
+      message: 'Bonjour Salma Benali, votre équipement optique (CMD-2026-1048) est prêt en magasin. Vous pouvez passer le retirer quand vous le souhaitez.'
+    },
+    {
+      id: 'rem_002',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      order_ref: 'CMD-2026-1047',
+      client_id: 'cli_002',
+      client_name: 'Youssef El Idrissi',
+      phone: '0662-451290',
+      visit_date: '2026-12-27',
+      channel: 'WhatsApp',
+      reminder_type: 'Échéance / Solde dû',
+      scheduled_date: '2026-12-30',
+      due_mad: 2100,
+      status: 'Planifié',
+      message: 'Bonjour Youssef El Idrissi, rappel concernant votre dossier CMD-2026-1047 : un solde de 2 100 MAD reste à régler lors du retrait.'
+    },
+    {
+      id: 'rem_003',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      order_ref: 'CMD-2026-1044',
+      client_id: 'cli_004',
+      client_name: 'Fatima Zahra Alaoui',
+      phone: '0663-910422',
+      visit_date: '2026-12-20',
+      channel: 'SMS',
+      reminder_type: 'Commande prête',
+      scheduled_date: '2026-12-27',
+      due_mad: 950,
+      status: 'Envoyé',
+      message: 'OPTIGEST : Bonjour Fatima Zahra Alaoui, vos lunettes (CMD-2026-1044) sont prêtes en magasin.'
+    },
+    {
+      id: 'rem_004',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      order_ref: 'CMD-2026-1042',
+      client_id: 'cli_007',
+      client_name: 'Hajar Kettani',
+      phone: '0671-889012',
+      visit_date: '2026-12-27',
+      channel: 'WhatsApp',
+      reminder_type: 'Commande prête',
+      scheduled_date: '2026-12-28',
+      due_mad: 0,
+      status: 'À envoyer',
+      message: 'Bonjour Hajar Kettani, votre commande CMD-2026-1042 est prête en magasin. À très bientôt !'
+    },
+    {
+      id: 'rem_005',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      order_ref: 'CMD-2026-1045',
+      client_id: 'cli_006',
+      client_name: 'Karim Chraibi',
+      phone: '0665-334918',
+      visit_date: '2026-12-23',
+      channel: 'SMS',
+      reminder_type: 'Échéance / Solde dû',
+      scheduled_date: '2026-12-29',
+      due_mad: 1200,
+      status: 'Planifié',
+      message: 'OPTIGEST : Bonjour Karim Chraibi, rappel d’échéance pour la commande CMD-2026-1045 (reste 1 200 MAD).'
+    }
+  ];
+
   function formatMad(amount) {
     return String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' MAD';
   }
@@ -960,6 +1043,7 @@
     PAYMENTS: PAYMENTS,
     PRODUCTS: PRODUCTS,
     DELIVERIES: DELIVERIES,
+    REMINDERS: REMINDERS,
     CLIENT_LEDGER: CLIENT_LEDGER,
     SUPPLIER_LEDGER: SUPPLIER_LEDGER,
     formatMad: formatMad

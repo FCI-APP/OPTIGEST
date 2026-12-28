@@ -1470,6 +1470,45 @@
       if (newProducts.length > 0) {
         fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, newProducts.concat(existingProducts));
       }
+
+      // 6. Rappels WhatsApp & SMS (REMINDERS)
+      var existingReminders = fb.localDb.getAll(fb.COLLECTIONS.REMINDERS);
+      if (!existingReminders || existingReminders.length === 0) {
+        existingReminders = (data.REMINDERS || []).slice();
+      }
+      var remType =
+        payload.order_status === 'Prête en magasin'
+          ? 'Commande prête'
+          : balanceDue > 0
+          ? 'Échéance / Solde dû'
+          : 'Rendez-vous ajustage';
+      var remStatus = payload.order_status === 'Prête en magasin' ? 'À envoyer' : 'Planifié';
+      var remMsg =
+        remType === 'Commande prête'
+          ? 'Bonjour ' + payload.client_name + ', votre équipement optique (' + orderRef + ') est prêt en magasin.'
+          : remType === 'Échéance / Solde dû'
+          ? 'Bonjour ' + payload.client_name + ', rappel concernant votre dossier ' + orderRef + ' (reste à régler : ' + Math.round(balanceDue) + ' MAD).'
+          : 'Bonjour ' + payload.client_name + ', suivi de votre dossier ' + orderRef + ' : contrôle et ajustage en magasin.';
+      var newReminder = {
+        id: 'rem_' + Date.now().toString(36),
+        prescription_id: payload.id,
+        tenant_id: payload.tenant_id,
+        store_id: payload.store_id,
+        order_ref: orderRef,
+        client_id: payload.client_id,
+        client_name: payload.client_name,
+        first_name: payload.first_name || '',
+        last_name: payload.last_name || '',
+        phone: payload.phone || '',
+        visit_date: payload.visit_date,
+        channel: 'WhatsApp',
+        reminder_type: remType,
+        scheduled_date: payload.estimated_delivery_date || payload.visit_date,
+        due_mad: balanceDue,
+        status: remStatus,
+        message: remMsg
+      };
+      fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, [newReminder].concat(existingReminders));
     }
 
     // ZONE 1 : ARCHIVER
