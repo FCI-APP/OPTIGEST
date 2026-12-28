@@ -12,7 +12,8 @@
 
   var localState = {
     statusFilter: 'Tous',
-    localSearch: '',
+    selectedClientKey: '',
+    selectedDateYmd: '',
     modalOpen: false,
     editingId: null
   };
@@ -181,16 +182,18 @@
       return p.status === 'En retard';
     }).length;
 
-    var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
+    var cf = window.OPTIGEST_CLIENT_FILTER;
+    var combinedQuery = (state.searchQuery || '').trim().toLowerCase();
     var filteredPayments = storePayments.filter(function (p) {
       var matchStatus = localState.statusFilter === 'Tous' || p.status === localState.statusFilter;
+      var matchClientDate = !cf || cf.matchesRecord(p, localState.selectedClientKey, localState.selectedDateYmd);
       var matchSearch =
         !combinedQuery ||
         String(p.invoice_ref || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.order_ref || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.client_name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.payment_method || '').toLowerCase().indexOf(combinedQuery) !== -1;
-      return matchStatus && matchSearch;
+      return matchStatus && matchClientDate && matchSearch;
     });
 
     var editingItem = localState.editingId
@@ -244,7 +247,7 @@
             escapeHtml(data.formatMad(p.amount_mad)) +
             '</td>' +
             '<td class="tabular-nums">' +
-            escapeHtml(formatDateFr(p.paid_at)) +
+            escapeHtml(formatDateFr(p.visit_date || p.paid_at)) +
             '</td>' +
             '<td><span class="status-badge ' +
             getStatusClass(p.status) +
@@ -452,9 +455,7 @@
       '<p class="panel-card__subtitle">Encaissez une échéance en 1 clic ou filtrez par statut.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="pay-local-search" class="clients-toolbar__search" placeholder="Facture, commande, client..." value="' +
-      escapeHtml(localState.localSearch) +
-      '">' +
+      (cf ? cf.renderFilterControlsHtml('pay', state.storeId, localState.selectedClientKey, localState.selectedDateYmd) : '') +
       '</div>' +
       '</div>' +
       '<div class="panel-card__subbar">' +
@@ -471,7 +472,7 @@
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Mode</th>' +
       '<th>Montant</th>' +
-      '<th>Date</th>' +
+      '<th>Date de passage</th>' +
       '<th>Statut</th>' +
       '<th>Actions</th>' +
       '</tr>' +
@@ -494,16 +495,9 @@
       });
     }
 
-    var searchInput = container.querySelector('#pay-local-search');
-    if (searchInput) {
-      searchInput.addEventListener('input', function (e) {
-        localState.localSearch = e.target.value;
+    if (cf) {
+      cf.bindFilterControls(container, 'pay', localState, function () {
         renderPaymentsPage(container, state, handlers);
-        var restored = container.querySelector('#pay-local-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
-        }
       });
     }
 

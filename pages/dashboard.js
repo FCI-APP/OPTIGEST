@@ -41,8 +41,35 @@
       .replace(/"/g, '&quot;');
   }
 
+  var localState = {
+    selectedClientKey: '',
+    selectedDateYmd: ''
+  };
+
+  function getLiveOrders(data, fb, state) {
+    var raw = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.ORDERS) : [];
+    var list = raw && raw.length > 0 ? raw : (data.ORDERS || []);
+    return list.map(function (o) {
+      return {
+        ref: o.ref || o.order_ref || o.id,
+        client: o.client || o.client_name || 'Client',
+        equipment: o.equipment || o.equipment_summary || '',
+        storeId: o.store_id || o.storeId || 'MAG-A',
+        storeName: o.storeName || o.store_id || o.storeId || 'Magasin A',
+        totalMad: Number(o.totalMad != null ? o.totalMad : o.total_mad || 0),
+        dueMad: Number(o.dueMad != null ? o.dueMad : o.due_mad || 0),
+        dueState: o.dueState || (Number(o.dueMad || 0) <= 0 ? 'zero' : 'pending'),
+        date: o.date || o.order_date || '',
+        visit_date: o.visit_date || o.date || o.order_date || '',
+        status: o.status || 'En attente'
+      };
+    });
+  }
+
   function renderDashboard(container, state, handlers) {
     var data = window.OPTIGEST_DATA;
+    var fb = window.OPTIGEST_FIREBASE;
+    var cf = window.OPTIGEST_CLIENT_FILTER;
     var storesList = (state.stores && state.stores.length > 0) ? state.stores : data.STORES;
     var activeStore =
       storesList.find(function (s) {
@@ -71,18 +98,19 @@
       return acc + val;
     }, 0);
 
-    var sourceOrders = isLive ? state.liveData.orders : data.ORDERS;
+    var sourceOrders = isLive ? state.liveData.orders : getLiveOrders(data, fb, state);
     var searchTerm = (state.searchQuery || '').trim().toLowerCase();
     var filteredOrders = sourceOrders.filter(function (order) {
       var matchStore = isLive || state.storeId === 'ALL' || order.storeId === state.storeId;
       var matchStatus = state.orderStatusFilter === 'Tous' || order.status === state.orderStatusFilter;
+      var matchClientDate = !cf || cf.matchesRecord(order, localState.selectedClientKey, localState.selectedDateYmd);
       var matchSearch =
         !searchTerm ||
         order.ref.toLowerCase().indexOf(searchTerm) !== -1 ||
         order.client.toLowerCase().indexOf(searchTerm) !== -1 ||
         order.equipment.toLowerCase().indexOf(searchTerm) !== -1 ||
         order.status.toLowerCase().indexOf(searchTerm) !== -1;
-      return matchStore && matchStatus && matchSearch;
+      return matchStore && matchStatus && matchClientDate && matchSearch;
     });
 
     var kpiCardsHtml = kpis
@@ -258,10 +286,15 @@
       '<h2 class="panel-card__title" id="recent-orders-title">Commandes récentes</h2>' +
       '<p class="panel-card__subtitle">' +
       filteredOrders.length +
-      ' commande(s) affichée(s) en mode démo' +
+      ' commande(s) affichée(s)' +
       (searchTerm ? ' · filtre recherche : « ' + escapeHtml(state.searchQuery) + ' »' : '') +
       '</p>' +
       '</div>' +
+      '<div class="clients-toolbar">' +
+      (cf ? cf.renderFilterControlsHtml('dash', state.storeId, localState.selectedClientKey, localState.selectedDateYmd) : '') +
+      '</div>' +
+      '</div>' +
+      '<div class="panel-card__subbar">' +
       '<div class="table-toolbar" role="group" aria-label="Filtrer par statut">' +
       statusFiltersHtml +
       '</div>' +
@@ -275,7 +308,7 @@
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Montant</th>' +
       '<th>Reste dû</th>' +
-      '<th>Date</th>' +
+      '<th>Date de passage</th>' +
       '<th>Statut</th>' +
       '</tr>' +
       '</thead>' +
@@ -315,6 +348,12 @@
         handlers.onStatusFilterChange(btn.getAttribute('data-status-filter'));
       });
     });
+
+    if (cf) {
+      cf.bindFilterControls(container, 'dash', localState, function () {
+        renderDashboard(container, state, handlers);
+      });
+    }
 
     var newOrderBtn = container.querySelector('#shortcut-new-order');
     if (newOrderBtn) {

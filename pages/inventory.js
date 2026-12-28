@@ -70,7 +70,8 @@
   var localState = {
     categoryFilter: 'Toutes',
     lowStockOnly: false,
-    localSearch: '',
+    selectedClientKey: '',
+    selectedDateYmd: '',
     modalOpen: false,
     editingId: null
   };
@@ -193,11 +194,31 @@
       return sum + Number(p.stock_qty || 0) * Number(p.unit_price_mad || 0);
     }, 0);
 
-    var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
+    var cf = window.OPTIGEST_CLIENT_FILTER;
+    var clientKeywords = [];
+    if (localState.selectedClientKey && cf) {
+      var prsList = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) : (data.PRESCRIPTIONS || []);
+      (prsList || []).forEach(function (p) {
+        if (cf.matchesRecord(p, localState.selectedClientKey, localState.selectedDateYmd)) {
+          [p.frame_brand, p.frame_material, p.lens_brand, p.lens_range, p.lens_type, p.lens_material].forEach(function (kw) {
+            if (kw) clientKeywords.push(String(kw).toLowerCase());
+          });
+        }
+      });
+    }
+
+    var combinedQuery = (state.searchQuery || '').trim().toLowerCase();
     var filteredProducts = storeProducts.filter(function (p) {
       var matchCat = localState.categoryFilter === 'Toutes' || p.category === localState.categoryFilter;
       var matchLow =
         !localState.lowStockOnly || Number(p.stock_qty || 0) <= Number(p.min_stock_threshold || 3);
+      var hay = [p.sku, p.name, p.brand, p.spec_type, p.material, p.mount_or_range, p.category].join(' ').toLowerCase();
+      var matchClientPrs =
+        !localState.selectedClientKey ||
+        clientKeywords.length === 0 ||
+        clientKeywords.some(function (kw) {
+          return hay.indexOf(kw) !== -1;
+        });
       var matchSearch =
         !combinedQuery ||
         String(p.sku || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
@@ -207,7 +228,7 @@
         String(p.material || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(p.category || '').toLowerCase().indexOf(combinedQuery) !== -1;
 
-      return matchCat && matchLow && matchSearch;
+      return matchCat && matchLow && matchClientPrs && matchSearch;
     });
 
     var editingItem = localState.editingId
@@ -481,9 +502,7 @@
       '<p class="panel-card__subtitle">Ajustez les quantités en direct (+ / &minus;) ou filtrez par catégorie.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="inv-local-search" class="clients-toolbar__search" placeholder="Filtrer SKU, marque, matière..." value="' +
-      escapeHtml(localState.localSearch) +
-      '">' +
+      (cf ? cf.renderFilterControlsHtml('inv', state.storeId, localState.selectedClientKey, localState.selectedDateYmd) : '') +
       '<button type="button" class="filter-pill' +
       (localState.lowStockOnly ? ' is-active' : '') +
       '" id="inv-low-stock-toggle">Stock bas uniquement (' +
@@ -529,16 +548,9 @@
       });
     }
 
-    var localSearchInput = container.querySelector('#inv-local-search');
-    if (localSearchInput) {
-      localSearchInput.addEventListener('input', function (e) {
-        localState.localSearch = e.target.value;
+    if (cf) {
+      cf.bindFilterControls(container, 'inv', localState, function () {
         renderInventoryPage(container, state, handlers);
-        var restored = container.querySelector('#inv-local-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
-        }
       });
     }
 

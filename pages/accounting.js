@@ -26,7 +26,8 @@
     customEnd: '2026-12-27',
     activeTab: 'clients', // 'clients' | 'suppliers' | 'summary'
     clientStatusFilter: 'Tous',
-    clientSearch: '',
+    selectedClientKey: '',
+    selectedDateYmd: '',
     supplierModalOpen: false
   };
 
@@ -332,14 +333,19 @@
     var summaryRows = buildPeriodicSummary(storeClientRows, storeSupplierRows);
 
     // Tab 1 filtering
-    var qClient = (localState.clientSearch || state.searchQuery || '').trim().toLowerCase();
+    var cf = window.OPTIGEST_CLIENT_FILTER;
+    var qClient = (state.searchQuery || '').trim().toLowerCase();
     var filteredClientRows = storeClientRows.filter(function (r) {
-      var matchStatus = localState.clientStatusFilter === 'Tous' || r.status === localState.clientStatusFilter;
+      var total = Number(r.total_mad || 0);
+      var rec = Number(r.received_mad || 0);
+      var computedStatus = r.status || (total - rec <= 0 ? 'Soldé' : rec > 0 ? 'Partiel' : 'Impayé');
+      var matchStatus = localState.clientStatusFilter === 'Tous' || computedStatus === localState.clientStatusFilter;
+      var matchClientDate = !cf || cf.matchesRecord(r, localState.selectedClientKey, localState.selectedDateYmd);
       var matchSearch =
         !qClient ||
         String(r.client_name || '').toLowerCase().indexOf(qClient) !== -1 ||
-        String(r.doc_ref || '').toLowerCase().indexOf(qClient) !== -1;
-      return matchStatus && matchSearch;
+        String(r.doc_ref || r.ref || '').toLowerCase().indexOf(qClient) !== -1;
+      return matchStatus && matchClientDate && matchSearch;
     });
 
     var periodButtonsHtml = [
@@ -390,16 +396,17 @@
                 var total = Number(r.total_mad || 0);
                 var rec = Number(r.received_mad || 0);
                 var due = Math.max(0, total - rec);
+                var rowStatus = r.status || (due <= 0 ? 'Soldé' : rec > 0 ? 'Partiel' : 'Impayé');
                 return (
                   '<tr>' +
-                  '<td class="tabular-nums">' + escapeHtml(formatDateFr(r.date)) + '</td>' +
-                  '<td><span class="data-table__ref">' + escapeHtml(r.doc_ref) + '</span></td>' +
+                  '<td class="tabular-nums">' + escapeHtml(formatDateFr(r.visit_date || r.date)) + '</td>' +
+                  '<td><span class="data-table__ref">' + escapeHtml(r.doc_ref || r.ref || '—') + '</span></td>' +
                   '<td><span class="data-table__client">' + escapeHtml(r.client_name) + '</span></td>' +
                   '<td class="tabular-nums">' + escapeHtml(data.formatMad(total)) + '</td>' +
                   '<td class="data-table__amount tabular-nums data-table__due--zero">' + escapeHtml(data.formatMad(rec)) + '</td>' +
                   '<td class="tabular-nums ' + (due > 0 ? 'data-table__due--pending' : 'data-table__due--zero') + '">' + escapeHtml(data.formatMad(due)) + '</td>' +
                   '<td>' + escapeHtml(r.payment_method) + '</td>' +
-                  '<td><span class="status-badge ' + getClientBadgeClass(r.status) + '"><span class="status-badge__dot" aria-hidden="true"></span>' + escapeHtml(r.status) + '</span></td>' +
+                  '<td><span class="status-badge ' + getClientBadgeClass(rowStatus) + '"><span class="status-badge__dot" aria-hidden="true"></span>' + escapeHtml(rowStatus) + '</span></td>' +
                   '</tr>'
                 );
               })
@@ -408,12 +415,12 @@
       tabHtml =
         '<div class="panel-card__subbar acc-subbar">' +
         '<div class="clients-toolbar">' +
-        '<input type="search" id="acc-cli-search" class="clients-toolbar__search" placeholder="Rechercher un client..." value="' + escapeHtml(localState.clientSearch) + '">' +
+        (cf ? cf.renderFilterControlsHtml('acc', state.storeId, localState.selectedClientKey, localState.selectedDateYmd) : '') +
         '<div class="table-toolbar">' + clientStatusPills + '</div>' +
         '</div>' +
         '</div>' +
         '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-        '<th>Date</th><th>N° Dossier / Facture</th><th>Client</th><th>Montant total</th><th>Montant reçu</th><th>Reste à payer</th><th>Mode</th><th>Statut</th>' +
+        '<th>Date de passage</th><th>N° Dossier / Facture</th><th>Client</th><th>Montant total</th><th>Montant reçu</th><th>Reste à payer</th><th>Mode</th><th>Statut</th>' +
         '</tr></thead><tbody>' + cliRowsHtml + '</tbody></table></div>';
     } else if (localState.activeTab === 'suppliers') {
       var supRowsHtml =
@@ -613,16 +620,9 @@
       });
     });
 
-    var cliSearch = container.querySelector('#acc-cli-search');
-    if (cliSearch) {
-      cliSearch.addEventListener('input', function (e) {
-        localState.clientSearch = e.target.value;
+    if (cf) {
+      cf.bindFilterControls(container, 'acc', localState, function () {
         renderAccountingPage(container, state, handlers);
-        var restored = container.querySelector('#acc-cli-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
-        }
       });
     }
 

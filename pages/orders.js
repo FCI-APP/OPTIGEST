@@ -83,7 +83,8 @@
 
   var localState = {
     statusFilter: 'Toutes',
-    localSearch: '',
+    selectedClientKey: '',
+    selectedDateYmd: '',
     modalOpen: false,
     editingId: null
   };
@@ -307,7 +308,13 @@
     });
 
     var manualOrders = ensureOrdersSeeded();
-    var prsOrders = getPrescriptionOrders();
+    var linkedPrsIds = {};
+    manualOrders.forEach(function (o) {
+      if (o.prescription_id) linkedPrsIds[o.prescription_id] = true;
+    });
+    var prsOrders = getPrescriptionOrders().filter(function (p) {
+      return !linkedPrsIds[p.id];
+    });
     var allOrders = prsOrders.concat(manualOrders);
     var allClients = getClientsList();
 
@@ -333,16 +340,18 @@
       return sum + Number(o.totalMad || 0);
     }, 0);
 
-    var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
+    var cf = window.OPTIGEST_CLIENT_FILTER;
+    var combinedQuery = (state.searchQuery || '').trim().toLowerCase();
     var filteredOrders = storeOrders.filter(function (o) {
       var matchStatus = localState.statusFilter === 'Toutes' || o.status === localState.statusFilter;
+      var matchClientDate = !cf || cf.matchesRecord(o, localState.selectedClientKey, localState.selectedDateYmd);
       var matchSearch =
         !combinedQuery ||
         String(o.ref || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(o.client || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(o.equipment || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(o.status || '').toLowerCase().indexOf(combinedQuery) !== -1;
-      return matchStatus && matchSearch;
+      return matchStatus && matchClientDate && matchSearch;
     });
 
     var editingItem = localState.editingId
@@ -648,9 +657,7 @@
       '<p class="panel-card__subtitle">Faites évoluer le statut des dossiers en un clic ou filtrez par étape.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="ord-local-search" class="clients-toolbar__search" placeholder="Filtrer réf., client, équipement..." value="' +
-      escapeHtml(localState.localSearch) +
-      '">' +
+      (cf ? cf.renderFilterControlsHtml('ord', state.storeId, localState.selectedClientKey, localState.selectedDateYmd) : '') +
       '</div>' +
       '</div>' +
       '<div class="panel-card__subbar">' +
@@ -667,7 +674,7 @@
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Total</th>' +
       '<th>Reste dû</th>' +
-      '<th>Date</th>' +
+      '<th>Date de passage</th>' +
       '<th>Statut</th>' +
       '<th>Actions</th>' +
       '</tr>' +
@@ -690,16 +697,9 @@
       });
     }
 
-    var localSearchInput = container.querySelector('#ord-local-search');
-    if (localSearchInput) {
-      localSearchInput.addEventListener('input', function (e) {
-        localState.localSearch = e.target.value;
+    if (cf) {
+      cf.bindFilterControls(container, 'ord', localState, function () {
         renderOrdersPage(container, state, handlers);
-        var restored = container.querySelector('#ord-local-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
-        }
       });
     }
 

@@ -11,7 +11,8 @@
 
   var localState = {
     statusFilter: 'Toutes',
-    localSearch: '',
+    selectedClientKey: '',
+    selectedDateYmd: '',
     modalOpen: false,
     editingId: null
   };
@@ -116,15 +117,17 @@
       return Boolean(d.quality_checked);
     }).length;
 
-    var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
+    var cf = window.OPTIGEST_CLIENT_FILTER;
+    var combinedQuery = (state.searchQuery || '').trim().toLowerCase();
     var filteredDeliveries = storeDeliveries.filter(function (d) {
       var matchStatus = localState.statusFilter === 'Toutes' || d.status === localState.statusFilter;
+      var matchClientDate = !cf || cf.matchesRecord(d, localState.selectedClientKey, localState.selectedDateYmd);
       var matchSearch =
         !combinedQuery ||
         String(d.order_ref || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(d.client_name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(d.equipment_summary || '').toLowerCase().indexOf(combinedQuery) !== -1;
-      return matchStatus && matchSearch;
+      return matchStatus && matchClientDate && matchSearch;
     });
 
     var editingItem = localState.editingId
@@ -173,6 +176,7 @@
               : '') +
             '<td class="tabular-nums">' +
             escapeHtml(formatDateFr(d.scheduled_date)) +
+            (d.visit_date ? '<span class="data-table__equip">Passage : ' + escapeHtml(formatDateFr(d.visit_date)) + '</span>' : '') +
             '</td>' +
             '<td>' +
             '<button type="button" class="filter-pill' +
@@ -384,9 +388,7 @@
       '<p class="panel-card__subtitle">Validez le contrôle qualité ou marquez une commande comme livrée en 1 clic.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="del-local-search" class="clients-toolbar__search" placeholder="Commande, client, équipement..." value="' +
-      escapeHtml(localState.localSearch) +
-      '">' +
+      (cf ? cf.renderFilterControlsHtml('del', state.storeId, localState.selectedClientKey, localState.selectedDateYmd) : '') +
       '</div>' +
       '</div>' +
       '<div class="panel-card__subbar">' +
@@ -401,7 +403,7 @@
       '<th>Commande</th>' +
       '<th>Client &amp; Équipement</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
-      '<th>Date prévue</th>' +
+      '<th>Date prévue / Passage</th>' +
       '<th>Contrôle qualité</th>' +
       '<th>Statut</th>' +
       '<th>Actions</th>' +
@@ -425,16 +427,9 @@
       });
     }
 
-    var searchInput = container.querySelector('#del-local-search');
-    if (searchInput) {
-      searchInput.addEventListener('input', function (e) {
-        localState.localSearch = e.target.value;
+    if (cf) {
+      cf.bindFilterControls(container, 'del', localState, function () {
         renderDeliveriesPage(container, state, handlers);
-        var restored = container.querySelector('#del-local-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
-        }
       });
     }
 

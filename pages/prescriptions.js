@@ -1298,6 +1298,126 @@
       });
     }
 
+    function autoFeedAllSheetsFromPrescription(payload) {
+      var data = window.OPTIGEST_DATA || {};
+      var orderRef = 'CMD-' + payload.visit_date.slice(0, 4) + '-' + String(Date.now()).slice(-4);
+      var invoiceRef = 'FAC-' + payload.visit_date.slice(0, 4) + '-' + String(Date.now()).slice(-4);
+      var framePart = [payload.frame_brand, payload.frame_material, payload.frame_mount_type].filter(Boolean).join(' · ');
+      var lensPart = [payload.lens_type, payload.lens_material, payload.lens_brand, payload.lens_range].filter(Boolean).join(' · ');
+      var equipSummary =
+        framePart && lensPart
+          ? 'Monture: ' + framePart + ' | Verres: ' + lensPart
+          : framePart || lensPart || 'Équipement optique sur mesure';
+
+      var totalTtc = Number(payload.total_ttc || 0);
+      var advancePaid = Number(payload.advance_paid || 0);
+      var balanceDue = Number(payload.balance_due != null ? payload.balance_due : Math.max(0, totalTtc - advancePaid));
+
+      // 1. Commandes (ORDERS)
+      var existingOrders = fb.localDb.getAll(fb.COLLECTIONS.ORDERS);
+      if (!existingOrders || existingOrders.length === 0) {
+        existingOrders = (data.ORDERS || []).slice();
+      }
+      var newOrder = {
+        id: 'ord_' + Date.now().toString(36),
+        prescription_id: payload.id,
+        tenant_id: payload.tenant_id,
+        store_id: payload.store_id,
+        storeName: payload.store_id,
+        ref: orderRef,
+        client_id: payload.client_id,
+        client: payload.client_name,
+        visit_date: payload.visit_date,
+        date: formatDateFr(payload.order_date || payload.visit_date),
+        equipment: equipSummary,
+        frame_brand: payload.frame_brand || '',
+        frame_material: payload.frame_material || '',
+        frame_mount_type: payload.frame_mount_type || '',
+        lens_type: payload.lens_type || '',
+        lens_material: payload.lens_material || '',
+        lens_brand: payload.lens_brand || '',
+        lens_range: payload.lens_range || '',
+        totalMad: totalTtc,
+        paidMad: advancePaid,
+        dueMad: balanceDue,
+        dueState: balanceDue <= 0 ? 'zero' : 'pending',
+        status: payload.order_status || 'En attente'
+      };
+      fb.localDb.saveAll(fb.COLLECTIONS.ORDERS, [newOrder].concat(existingOrders));
+
+      // 2. Paiements et factures (PAYMENTS)
+      var existingPayments = fb.localDb.getAll(fb.COLLECTIONS.PAYMENTS);
+      if (!existingPayments || existingPayments.length === 0) {
+        existingPayments = (data.PAYMENTS || []).slice();
+      }
+      var newPayment = {
+        id: 'pay_' + Date.now().toString(36),
+        prescription_id: payload.id,
+        tenant_id: payload.tenant_id,
+        store_id: payload.store_id,
+        invoice_ref: invoiceRef,
+        order_ref: orderRef,
+        client_id: payload.client_id,
+        client_name: payload.client_name,
+        visit_date: payload.visit_date,
+        amount_mad: advancePaid > 0 ? advancePaid : totalTtc,
+        total_ttc: totalTtc,
+        due_mad: balanceDue,
+        payment_method: 'Espèces',
+        paid_at: payload.visit_date,
+        status: balanceDue <= 0 ? 'Encaissé' : 'Échéance due'
+      };
+      fb.localDb.saveAll(fb.COLLECTIONS.PAYMENTS, [newPayment].concat(existingPayments));
+
+      // 3. Livraisons (DELIVERIES)
+      var existingDeliveries = fb.localDb.getAll(fb.COLLECTIONS.DELIVERIES);
+      if (!existingDeliveries || existingDeliveries.length === 0) {
+        existingDeliveries = (data.DELIVERIES || []).slice();
+      }
+      var deliveryStatus =
+        payload.order_status === 'Livrée'
+          ? 'Livrée'
+          : payload.order_status === 'Prête en magasin'
+          ? 'Prête'
+          : 'Planifiée';
+      var newDelivery = {
+        id: 'del_' + Date.now().toString(36),
+        prescription_id: payload.id,
+        tenant_id: payload.tenant_id,
+        store_id: payload.store_id,
+        order_ref: orderRef,
+        client_id: payload.client_id,
+        client_name: payload.client_name,
+        visit_date: payload.visit_date,
+        scheduled_date: payload.estimated_delivery_date || payload.visit_date,
+        equipment_summary: equipSummary,
+        due_mad: balanceDue,
+        quality_checked: payload.order_status === 'Prête en magasin' || payload.order_status === 'Livrée',
+        status: deliveryStatus
+      };
+      fb.localDb.saveAll(fb.COLLECTIONS.DELIVERIES, [newDelivery].concat(existingDeliveries));
+
+      // 4. Comptabilité & Trésorerie (client_ledger)
+      var existingLedger = fb.localDb.getAll('client_ledger');
+      if (!existingLedger || existingLedger.length === 0) {
+        existingLedger = (data.CLIENT_LEDGER || []).slice();
+      }
+      var newLedger = {
+        id: 'clg_' + Date.now().toString(36),
+        prescription_id: payload.id,
+        tenant_id: payload.tenant_id,
+        store_id: payload.store_id,
+        date: payload.visit_date,
+        visit_date: payload.visit_date,
+        ref: invoiceRef,
+        client_name: payload.client_name,
+        total_mad: totalTtc,
+        received_mad: advancePaid,
+        payment_method: 'Espèces'
+      };
+      fb.localDb.saveAll('client_ledger', [newLedger].concat(existingLedger));
+    }
+
     // ZONE 1 : ARCHIVER
     var archiveBtn = document.getElementById('prs-btn-archive');
     if (archiveBtn) {
@@ -1323,13 +1443,14 @@
 
         var all = ensurePrescriptionsSeeded();
         fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, [payload].concat(all));
+        autoFeedAllSheetsFromPrescription(payload);
         syncFirestoreRecord('create', fb.COLLECTIONS.PRESCRIPTIONS, newId, payload);
 
         localState.loadedId = null;
         localState.selectedClientKey = '';
         localState.selectedPrescriptionId = '';
         localState.form = createEmptyForm(false);
-        setFeedback('success', 'Prescription de « ' + payload.client_name + ' » archivée avec succès. La feuille a été vidée.');
+        setFeedback('success', 'Prescription de « ' + payload.client_name + ' » archivée et synchronisée avec toutes les feuilles. La feuille a été vidée.');
         renderPrescriptionsPage(container, state, handlers);
       });
     }
