@@ -26,7 +26,8 @@
 
   var localState = {
     balanceFilter: 'Tous',
-    localSearch: '',
+    selectedLookupClientId: '',
+    selectedLookupDate: '',
     activeTab: 'prescriptions',
     modalOpen: false,
     editingClientId: null
@@ -208,13 +209,16 @@
       return sum + Number(c.effective_due_mad || 0);
     }, 0);
 
-    var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
+    var combinedQuery = (state.searchQuery || '').trim().toLowerCase();
     var filteredClients = storeClients.filter(function (c) {
       var due = Number(c.effective_due_mad || 0);
       var matchBalance =
         localState.balanceFilter === 'Tous' ||
         (localState.balanceFilter === 'Soldé' && due <= 0) ||
         (localState.balanceFilter === 'Solde dû' && due > 0);
+
+      var matchLookupClient =
+        !localState.selectedLookupClientId || c.id === localState.selectedLookupClientId;
 
       var matchSearch =
         !combinedQuery ||
@@ -226,8 +230,12 @@
         String(c.city || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
         String(c.address || '').toLowerCase().indexOf(combinedQuery) !== -1;
 
-      return matchBalance && matchSearch;
+      return matchBalance && matchLookupClient && matchSearch;
     });
+
+    if (localState.selectedLookupClientId) {
+      state.selectedClientId = localState.selectedLookupClientId;
+    }
 
     var selectedClient =
       storeClients.find(function (c) {
@@ -240,6 +248,58 @@
     if (selectedClient) {
       state.selectedClientId = selectedClient.id;
     }
+
+    var lookupClientsSorted = storeClients
+      .slice()
+      .sort(function (a, b) {
+        return String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr');
+      });
+
+    var lookupClientObj = localState.selectedLookupClientId
+      ? storeClients.find(function (c) {
+          return c.id === localState.selectedLookupClientId;
+        })
+      : null;
+
+    var lookupDatesList = [];
+    if (lookupClientObj) {
+      var seenDates = {};
+      (lookupClientObj.prescriptions || []).forEach(function (p) {
+        var ymd = p.visit_date || p.prescription_date || '';
+        if (ymd && !seenDates[ymd]) {
+          seenDates[ymd] = true;
+          lookupDatesList.push(ymd);
+        }
+      });
+      if (lookupDatesList.length === 0 && lookupClientObj.last_visit) {
+        lookupDatesList.push(lookupClientObj.last_visit);
+      }
+    }
+
+    var lookupClientOptionsHtml =
+      '<option value="">-- Tous les clients (' +
+      lookupClientsSorted.length +
+      ') --</option>' +
+      lookupClientsSorted
+        .map(function (c) {
+          var sel = c.id === localState.selectedLookupClientId ? ' selected' : '';
+          return '<option value="' + escapeHtml(c.id) + '"' + sel + '>' + escapeHtml(c.full_name) + '</option>';
+        })
+        .join('');
+
+    var lookupDateOptionsHtml = !localState.selectedLookupClientId
+      ? '<option value="">-- Date de passage (choisir client) --</option>'
+      : lookupDatesList.length === 0
+      ? '<option value="">Aucune date enregistrée</option>'
+      : '<option value="">-- Toutes les dates (' +
+        lookupDatesList.length +
+        ') --</option>' +
+        lookupDatesList
+          .map(function (ymd) {
+            var sel = ymd === localState.selectedLookupDate ? ' selected' : '';
+            return '<option value="' + escapeHtml(ymd) + '"' + sel + '>' + escapeHtml(formatDateFr(ymd)) + '</option>';
+          })
+          .join('');
 
     var editingClient = localState.editingClientId
       ? allClients.find(function (c) {
@@ -339,7 +399,12 @@
     var detailHtml = '';
     if (selectedClient) {
       var selectedKey = normalizeKey(selectedClient.full_name);
-      var clientPrescriptions = selectedClient.prescriptions || [];
+      var allClientPrescriptions = selectedClient.prescriptions || [];
+      var clientPrescriptions = localState.selectedLookupDate
+        ? allClientPrescriptions.filter(function (p) {
+            return (p.visit_date || p.prescription_date || '') === localState.selectedLookupDate;
+          })
+        : allClientPrescriptions;
       var clientOrders = data.ORDERS.filter(function (o) {
         return normalizeKey(o.client) === selectedKey;
       });
@@ -702,9 +767,14 @@
       '<p class="panel-card__subtitle">Sélectionnez un client pour consulter ses prescriptions, équipements et paiements ci-dessous.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
-      '<input type="search" id="clients-local-search" class="clients-toolbar__search" placeholder="Filtrer la liste clients..." value="' +
-      escapeHtml(localState.localSearch) +
-      '">' +
+      '<select id="clients-lookup-name" class="clients-toolbar__search" aria-label="Nom &amp; Prénom du client">' +
+      lookupClientOptionsHtml +
+      '</select>' +
+      '<select id="clients-lookup-date" class="clients-toolbar__search" aria-label="Date de passage"' +
+      (!localState.selectedLookupClientId ? ' disabled' : '') +
+      '>' +
+      lookupDateOptionsHtml +
+      '</select>' +
       '<div class="table-toolbar" role="group" aria-label="Filtrer par situation de paiement">' +
       filterButtonsHtml +
       '</div>' +
@@ -735,16 +805,23 @@
       modalHtml +
       '</section>';
 
-    var localSearchInput = container.querySelector('#clients-local-search');
-    if (localSearchInput) {
-      localSearchInput.addEventListener('input', function (e) {
-        localState.localSearch = e.target.value;
-        renderClientsPage(container, state, handlers);
-        var restored = container.querySelector('#clients-local-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
+    var lookupNameSelect = container.querySelector('#clients-lookup-name');
+    if (lookupNameSelect) {
+      lookupNameSelect.addEventListener('change', function (e) {
+        localState.selectedLookupClientId = e.target.value;
+        localState.selectedLookupDate = '';
+        if (localState.selectedLookupClientId) {
+          state.selectedClientId = localState.selectedLookupClientId;
         }
+        renderClientsPage(container, state, handlers);
+      });
+    }
+
+    var lookupDateSelect = container.querySelector('#clients-lookup-date');
+    if (lookupDateSelect) {
+      lookupDateSelect.addEventListener('change', function (e) {
+        localState.selectedLookupDate = e.target.value;
+        renderClientsPage(container, state, handlers);
       });
     }
 
