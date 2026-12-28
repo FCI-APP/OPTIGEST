@@ -1544,7 +1544,17 @@
     };
   }
 
+  function getPrescriptionsInvoiceData() {
+    var f = localState.form || createEmptyForm(false);
+    return {
+      loadedId: localState.loadedId,
+      form: Object.assign({}, f),
+      financials: computeFinancials(f)
+    };
+  }
+
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
   window.OPTIGEST_PAGES.renderPrescriptionsPage = renderPrescriptionsPage;
   window.OPTIGEST_PAGES.clearPrescriptionsForm = clearPrescriptionsForm;
+  window.OPTIGEST_PAGES.getPrescriptionsInvoiceData = getPrescriptionsInvoiceData;
 })();

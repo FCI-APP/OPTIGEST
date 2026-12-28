@@ -46,6 +46,8 @@
     networkText: document.getElementById('network-status-text'),
     refreshBtn: document.getElementById('refresh-app-btn'),
     topbarClearBtn: document.getElementById('topbar-clear-btn'),
+    topbarDownloadInvoiceBtn: document.getElementById('topbar-download-invoice-btn'),
+    topbarPrintInvoiceBtn: document.getElementById('topbar-print-invoice-btn'),
     logoutBtn: document.getElementById('logout-btn'),
     mainContent: document.getElementById('main-content'),
     aiFab: document.getElementById('ai-fab'),
@@ -520,6 +522,22 @@
           }
           renderMainView();
           showToast('Champs et filtres réinitialisés.');
+        }
+      });
+    }
+
+    if (elements.topbarDownloadInvoiceBtn) {
+      elements.topbarDownloadInvoiceBtn.addEventListener('click', function () {
+        if (window.OPTIGEST_INVOICE && window.OPTIGEST_INVOICE.downloadInvoicePdf) {
+          window.OPTIGEST_INVOICE.downloadInvoicePdf(state, showToast);
+        }
+      });
+    }
+
+    if (elements.topbarPrintInvoiceBtn) {
+      elements.topbarPrintInvoiceBtn.addEventListener('click', function () {
+        if (window.OPTIGEST_INVOICE && window.OPTIGEST_INVOICE.printInvoicePdf) {
+          window.OPTIGEST_INVOICE.printInvoicePdf(state, showToast);
         }
       });
     }
