@@ -377,7 +377,7 @@
     if (filteredOrders.length === 0) {
       rowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '8' : '7') +
+        (state.storeId === 'ALL' ? '9' : '8') +
         '" class="table-empty">Aucune commande ne correspond aux critères sélectionnés.</td></tr>';
     } else {
       rowsHtml = filteredOrders
@@ -399,13 +399,11 @@
             '<td><span class="data-table__ref">' +
             escapeHtml(o.ref) +
             '</span></td>' +
-            '<td>' +
-            '<span class="data-table__client">' +
+            '<td><span class="data-table__client">' +
             escapeHtml(o.client) +
-            '</span>' +
-            '<span class="data-table__equip">' +
-            escapeHtml(o.equipment) +
-            '</span>' +
+            '</span></td>' +
+            '<td>' +
+            escapeHtml(o.equipment || '—') +
             '</td>' +
             (state.storeId === 'ALL'
               ? '<td>' + escapeHtml(storeMap[o.store_id] || o.storeName || o.store_id) + '</td>'
@@ -670,7 +668,8 @@
       '<thead>' +
       '<tr>' +
       '<th>Référence</th>' +
-      '<th>Client &amp; Équipement</th>' +
+      '<th>Nom &amp; Prénom</th>' +
+      '<th>Équipement</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Total</th>' +
       '<th>Reste dû</th>' +

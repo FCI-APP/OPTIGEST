@@ -219,7 +219,7 @@
     if (filteredPayments.length === 0) {
       rowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '8' : '7') +
+        (state.storeId === 'ALL' ? '9' : '8') +
         '" class="table-empty">Aucun paiement ou facture ne correspond aux critères.</td></tr>';
     } else {
       rowsHtml = filteredPayments
@@ -229,13 +229,11 @@
             '<td><span class="data-table__ref">' +
             escapeHtml(p.invoice_ref) +
             '</span></td>' +
-            '<td>' +
-            '<span class="data-table__client">' +
+            '<td><span class="data-table__client">' +
             escapeHtml(p.client_name) +
-            '</span>' +
-            '<span class="data-table__equip">Commande : ' +
-            escapeHtml(p.order_ref) +
-            '</span>' +
+            '</span></td>' +
+            '<td>' +
+            escapeHtml(p.order_ref || '—') +
             '</td>' +
             (state.storeId === 'ALL'
               ? '<td>' + escapeHtml(storeMap[p.store_id] || p.store_id) + '</td>'
@@ -468,7 +466,8 @@
       '<thead>' +
       '<tr>' +
       '<th>Facture</th>' +
-      '<th>Client &amp; Commande</th>' +
+      '<th>Nom &amp; Prénom</th>' +
+      '<th>Commande</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Mode</th>' +
       '<th>Montant</th>' +

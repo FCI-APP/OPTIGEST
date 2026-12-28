@@ -164,8 +164,8 @@
     if (filteredOrders.length === 0) {
       orderRowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '7' : '6') +
-        '" class="table-empty">Aucune commande démo ne correspond aux critères sélectionnés.</td></tr>';
+        (state.storeId === 'ALL' ? '8' : '7') +
+        '" class="table-empty">Aucune commande ne correspond aux critères sélectionnés.</td></tr>';
     } else {
       orderRowsHtml = filteredOrders
         .map(function (order) {
@@ -185,13 +185,11 @@
             '<td><span class="data-table__ref">' +
             escapeHtml(order.ref) +
             '</span></td>' +
-            '<td>' +
-            '<span class="data-table__client">' +
+            '<td><span class="data-table__client">' +
             escapeHtml(order.client) +
-            '</span>' +
-            '<span class="data-table__equip">' +
-            escapeHtml(order.equipment) +
-            '</span>' +
+            '</span></td>' +
+            '<td>' +
+            escapeHtml(order.equipment || '—') +
             '</td>' +
             (state.storeId === 'ALL' ? '<td>' + escapeHtml(order.storeName) + '</td>' : '') +
             '<td class="data-table__amount tabular-nums">' +
@@ -304,7 +302,8 @@
       '<thead>' +
       '<tr>' +
       '<th>Référence</th>' +
-      '<th>Client &amp; Équipement</th>' +
+      '<th>Nom &amp; Prénom</th>' +
+      '<th>Équipement</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Montant</th>' +
       '<th>Reste dû</th>' +

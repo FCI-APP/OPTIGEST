@@ -326,7 +326,7 @@
     if (filteredClients.length === 0) {
       rowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '9' : '8') +
+        (state.storeId === 'ALL' ? '10' : '9') +
         '" class="table-empty">Aucun client enregistré. Archivez une prescription pour alimenter cette liste.</td></tr>';
     } else {
       rowsHtml = filteredClients
@@ -345,13 +345,11 @@
             '<td><span class="data-table__ref">' +
             escapeHtml(client.code || client.id) +
             '</span></td>' +
-            '<td>' +
-            '<span class="data-table__client">' +
+            '<td><span class="data-table__client">' +
             escapeHtml(client.full_name) +
-            '</span>' +
-            '<span class="data-table__equip">' +
-            escapeHtml([client.address, client.city].filter(Boolean).join(' · ') || 'Adresse non renseignée') +
-            '</span>' +
+            '</span></td>' +
+            '<td>' +
+            escapeHtml([client.address, client.city].filter(Boolean).join(' · ') || '—') +
             '</td>' +
             '<td class="tabular-nums">' +
             escapeHtml(client.phone || '—') +
@@ -785,7 +783,8 @@
       '<thead>' +
       '<tr>' +
       '<th>Code</th>' +
-      '<th>Client &amp; Adresse</th>' +
+      '<th>Nom &amp; Prénom</th>' +
+      '<th>Adresse</th>' +
       '<th>Téléphone</th>' +
       '<th>E-mail</th>' +
       '<th>Mutuelle</th>' +

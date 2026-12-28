@@ -153,7 +153,7 @@
     if (filteredDeliveries.length === 0) {
       rowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '8' : '7') +
+        (state.storeId === 'ALL' ? '9' : '8') +
         '" class="table-empty">Aucune livraison ne correspond aux critères sélectionnés.</td></tr>';
     } else {
       rowsHtml = filteredDeliveries
@@ -163,13 +163,11 @@
             '<td><span class="data-table__ref">' +
             escapeHtml(d.order_ref) +
             '</span></td>' +
-            '<td>' +
-            '<span class="data-table__client">' +
+            '<td><span class="data-table__client">' +
             escapeHtml(d.client_name) +
-            '</span>' +
-            '<span class="data-table__equip">' +
-            escapeHtml(d.equipment_summary) +
-            '</span>' +
+            '</span></td>' +
+            '<td>' +
+            escapeHtml(d.equipment_summary || '—') +
             '</td>' +
             (state.storeId === 'ALL'
               ? '<td>' + escapeHtml(storeMap[d.store_id] || d.store_id) + '</td>'
@@ -401,7 +399,8 @@
       '<thead>' +
       '<tr>' +
       '<th>Commande</th>' +
-      '<th>Client &amp; Équipement</th>' +
+      '<th>Nom &amp; Prénom</th>' +
+      '<th>Équipement</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Date prévue / Passage</th>' +
       '<th>Contrôle qualité</th>' +
