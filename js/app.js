@@ -45,6 +45,7 @@
     networkPill: document.getElementById('network-status'),
     networkText: document.getElementById('network-status-text'),
     refreshBtn: document.getElementById('refresh-app-btn'),
+    topbarDemoBtn: document.getElementById('topbar-demo-btn'),
     topbarClearBtn: document.getElementById('topbar-clear-btn'),
     topbarDownloadInvoiceBtn: document.getElementById('topbar-download-invoice-btn'),
     topbarPrintInvoiceBtn: document.getElementById('topbar-print-invoice-btn'),
@@ -496,6 +497,20 @@
           }
         })
         .catch(function () {});
+    }
+
+    if (elements.topbarDemoBtn) {
+      elements.topbarDemoBtn.addEventListener('click', function () {
+        if (pages.fillPrescriptionsDemo) {
+          pages.fillPrescriptionsDemo();
+        }
+        if (state.activeModuleId !== 'prescriptions') {
+          navigateTo('prescriptions');
+        } else {
+          renderMainView();
+        }
+        showToast('Dossier de démonstration chargé.');
+      });
     }
 
     if (elements.refreshBtn) {

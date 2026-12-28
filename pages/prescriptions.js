@@ -1553,8 +1553,95 @@
     };
   }
 
+  function fillPrescriptionsDemo() {
+    var today = todayYmd();
+    var delivery = new Date();
+    delivery.setDate(delivery.getDate() + 5);
+    var deliveryYmd =
+      delivery.getFullYear() +
+      '-' +
+      String(delivery.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(delivery.getDate()).padStart(2, '0');
+
+    localState.loadedId = null;
+    localState.form = Object.assign(createEmptyForm(true), {
+      last_name: 'Benali',
+      first_name: 'Salma',
+      address: '24, Rue Oued Ziz, Agdal, Rabat',
+      phone: '06 61 45 78 90',
+      email: 'salma.benali@exemple.ma',
+      insurance: 'CNOPS',
+      visit_date: today,
+
+      old_equipment: 'Lunettes',
+      old_correction: 'OD -1.25 (-0.50) 90° / OG -1.00 (-0.25) 85°',
+      activities: ['Écrans', 'Conduite', 'Lecture'],
+
+      prescriber_name: 'Dr. M. Benjelloun',
+      prescriber_type: 'Ophtalmologiste',
+      prescription_date: today,
+      od_sphere: '-1.50',
+      od_cylinder: '-0.50',
+      od_axis: '90',
+      od_addition: '1.25',
+      od_prism: '',
+      od_prism_base: 'Aucune',
+      og_sphere: '-1.25',
+      og_cylinder: '-0.25',
+      og_axis: '85',
+      og_addition: '1.25',
+      og_prism: '',
+      og_prism_base: 'Aucune',
+
+      ep_far_od: '31.5',
+      ep_far_og: '31.0',
+      ep_near_od: '29.5',
+      ep_near_og: '29.0',
+      height_od: '19.0',
+      height_og: '19.0',
+      vertex_distance: '12.0',
+      pantoscopic_angle: '8',
+      frame_wrap_angle: '5',
+
+      lens_type: 'Progressif',
+      lens_material: 'Organique 1.67',
+      lens_treatments: ['Antireflet', 'Anti-lumière bleue', 'Hydrophobe / Oléophobe'],
+      lens_brand: 'Essilor',
+      lens_range: 'Varilux',
+
+      frame_origin: 'Monture magasin',
+      frame_category: 'Classiques',
+      frame_brand: 'Ray-Ban',
+      frame_model_ref: 'RB5154',
+      frame_color_code: '2000 Noir',
+      frame_material: 'Combinée (Acétate/Métal)',
+      frame_mount_type: 'Cerclé',
+      frame_calibre: '51',
+      frame_bridge: '21',
+      frame_temple: '145',
+
+      price_frame: '1450',
+      price_lens_od: '950',
+      price_lens_og: '950',
+      discount_value: '10',
+      discount_type: '%',
+      insurance_coverage: '800',
+      advance_paid: '1000',
+      order_date: today,
+      estimated_delivery_date: deliveryYmd,
+      order_status: 'Commandée au laboratoire',
+      signature_agreed: true
+    });
+    localState.feedback = {
+      type: 'success',
+      message: 'Dossier de démonstration chargé dans la feuille Prescriptions.'
+    };
+  }
+
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
   window.OPTIGEST_PAGES.renderPrescriptionsPage = renderPrescriptionsPage;
   window.OPTIGEST_PAGES.clearPrescriptionsForm = clearPrescriptionsForm;
   window.OPTIGEST_PAGES.getPrescriptionsInvoiceData = getPrescriptionsInvoiceData;
+  window.OPTIGEST_PAGES.fillPrescriptionsDemo = fillPrescriptionsDemo;
 })();
