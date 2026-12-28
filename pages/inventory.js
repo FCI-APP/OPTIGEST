@@ -212,21 +212,23 @@
       var matchCat = localState.categoryFilter === 'Toutes' || p.category === localState.categoryFilter;
       var matchLow =
         !localState.lowStockOnly || Number(p.stock_qty || 0) <= Number(p.min_stock_threshold || 3);
-      var hay = [p.sku, p.name, p.brand, p.spec_type, p.material, p.mount_or_range, p.category].join(' ').toLowerCase();
-      var matchClientPrs =
-        !localState.selectedClientKey ||
-        clientKeywords.length === 0 ||
-        clientKeywords.some(function (kw) {
-          return hay.indexOf(kw) !== -1;
-        });
+      var hay = [p.sku, p.name, p.brand, p.spec_type, p.material, p.mount_or_range, p.category, p.client_name].join(' ').toLowerCase();
+      var matchClientPrs = true;
+      if (localState.selectedClientKey && cf) {
+        if (p.client_name) {
+          matchClientPrs = cf.matchesRecord(p, localState.selectedClientKey, localState.selectedDateYmd);
+        } else {
+          matchClientPrs =
+            !localState.selectedDateYmd &&
+            (clientKeywords.length === 0 ||
+              clientKeywords.some(function (kw) {
+                return hay.indexOf(kw) !== -1;
+              }));
+        }
+      }
       var matchSearch =
         !combinedQuery ||
-        String(p.sku || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.brand || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.spec_type || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.material || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.category || '').toLowerCase().indexOf(combinedQuery) !== -1;
+        hay.indexOf(combinedQuery) !== -1;
 
       return matchCat && matchLow && matchClientPrs && matchSearch;
     });
@@ -254,7 +256,7 @@
     if (filteredProducts.length === 0) {
       rowsHtml =
         '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '9' : '8') +
+        (state.storeId === 'ALL' ? '11' : '10') +
         '" class="table-empty">Aucun produit ne correspond aux critères sélectionnés.</td></tr>';
     } else {
       rowsHtml = filteredProducts
@@ -262,10 +264,15 @@
           var qty = Number(p.stock_qty || 0);
           var threshold = Number(p.min_stock_threshold || 3);
           var specsText = [p.brand, p.spec_type, p.material, p.mount_or_range].filter(Boolean).join(' · ');
+          var clientLabel = p.client_name ? p.client_name : 'Stock magasin';
+          var visitDateLabel = p.visit_date && cf ? cf.formatDateFr(p.visit_date) : '—';
           return (
             '<tr>' +
             '<td><span class="data-table__ref">' +
             escapeHtml(p.sku) +
+            '</span></td>' +
+            '<td><span class="data-table__client">' +
+            escapeHtml(clientLabel) +
             '</span></td>' +
             '<td>' +
             '<span class="data-table__client">' +
@@ -281,6 +288,9 @@
             (state.storeId === 'ALL'
               ? '<td>' + escapeHtml(storeMap[p.store_id] || p.store_id) + '</td>'
               : '') +
+            '<td class="tabular-nums">' +
+            escapeHtml(visitDateLabel) +
+            '</td>' +
             '<td class="data-table__amount tabular-nums">' +
             escapeHtml(data.formatMad(Number(p.unit_price_mad || 0))) +
             '</td>' +
@@ -415,6 +425,16 @@
         '</select>' +
         '</div>' +
         '<div class="auth-form__field">' +
+        '<label for="inv-client-name">Client (demandeur)</label>' +
+        '<select id="inv-client-name">' +
+        '<option value="">-- Stock magasin --</option>' +
+        (cf ? cf.getClientsWithDates(state.storeId).map(function (c) {
+          var sel = editingItem && editingItem.client_name === c.full_name ? ' selected' : '';
+          return '<option value="' + escapeHtml(c.full_name) + '"' + sel + '>' + escapeHtml(c.full_name) + '</option>';
+        }).join('') : '') +
+        '</select>' +
+        '</div>' +
+        '<div class="auth-form__field">' +
         '<label for="inv-price">Prix unitaire (MAD) *</label>' +
         '<input type="number" id="inv-price" required min="0" step="1" placeholder="1200" value="' +
         escapeHtml(editingItem ? editingItem.unit_price_mad : '') +
@@ -520,9 +540,11 @@
       '<thead>' +
       '<tr>' +
       '<th>SKU</th>' +
-      '<th>Produit, Marque &amp; Détails</th>' +
+      '<th>Nom &amp; Prénom</th>' +
+      '<th>Produit &amp; Détails</th>' +
       '<th>Catégorie</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
+      '<th>Date de passage</th>' +
       '<th>Prix unitaire</th>' +
       '<th>Stock</th>' +
       '<th>Seuil min.</th>' +
@@ -705,6 +727,7 @@
             material: container.querySelector('#inv-material').value,
             mount_or_range: container.querySelector('#inv-mount-range').value,
             name: container.querySelector('#inv-name').value.trim(),
+            client_name: (container.querySelector('#inv-client-name') || {}).value || '',
             store_id: container.querySelector('#inv-store').value,
             unit_price_mad: Math.max(0, Number(container.querySelector('#inv-price').value || 0)),
             stock_qty: Math.max(0, parseInt(container.querySelector('#inv-qty').value || '0', 10)),

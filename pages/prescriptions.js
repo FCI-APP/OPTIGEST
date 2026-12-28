@@ -1416,6 +1416,60 @@
         payment_method: 'Espèces'
       };
       fb.localDb.saveAll('client_ledger', [newLedger].concat(existingLedger));
+
+      // 5. Produits et stock (PRODUCTS demandés par le client)
+      var existingProducts = fb.localDb.getAll(fb.COLLECTIONS.PRODUCTS);
+      if (!existingProducts || existingProducts.length === 0) {
+        existingProducts = (data.PRODUCTS || []).slice();
+      }
+      var newProducts = [];
+      if (payload.frame_brand || Number(payload.price_frame || 0) > 0) {
+        newProducts.push({
+          id: 'prd_f_' + Date.now().toString(36),
+          prescription_id: payload.id,
+          tenant_id: payload.tenant_id,
+          store_id: payload.store_id,
+          client_id: payload.client_id,
+          client_name: payload.client_name,
+          visit_date: payload.visit_date,
+          sku: (payload.frame_model_ref || 'MNT-' + String(Date.now()).slice(-4)).toUpperCase(),
+          category: 'Monture',
+          brand: payload.frame_brand || 'Autre',
+          spec_type: payload.frame_category || '',
+          material: payload.frame_material || '',
+          mount_or_range: payload.frame_mount_type || '',
+          name: [payload.frame_brand, payload.frame_model_ref, payload.frame_color_code].filter(Boolean).join(' ') || 'Monture demandée',
+          unit_price_mad: Number(payload.price_frame || 0),
+          stock_qty: 1,
+          min_stock_threshold: 1,
+          is_active: true
+        });
+      }
+      if (payload.lens_brand || payload.lens_type || Number(payload.price_lens_od || 0) + Number(payload.price_lens_og || 0) > 0) {
+        newProducts.push({
+          id: 'prd_l_' + Date.now().toString(36) + '1',
+          prescription_id: payload.id,
+          tenant_id: payload.tenant_id,
+          store_id: payload.store_id,
+          client_id: payload.client_id,
+          client_name: payload.client_name,
+          visit_date: payload.visit_date,
+          sku: 'VER-' + String(Date.now()).slice(-4),
+          category: 'Verre',
+          brand: payload.lens_brand || 'Autre',
+          spec_type: payload.lens_type || '',
+          material: payload.lens_material || '',
+          mount_or_range: payload.lens_range || '',
+          name: [payload.lens_type, payload.lens_material, payload.lens_brand, payload.lens_range].filter(Boolean).join(' · ') || 'Verres demandés',
+          unit_price_mad: Number(payload.price_lens_od || 0) + Number(payload.price_lens_og || 0),
+          stock_qty: 2,
+          min_stock_threshold: 2,
+          is_active: true
+        });
+      }
+      if (newProducts.length > 0) {
+        fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, newProducts.concat(existingProducts));
+      }
     }
 
     // ZONE 1 : ARCHIVER
