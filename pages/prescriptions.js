@@ -1,19 +1,297 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Module 04 : Prescriptions
-   Archivage administratif des paramètres optiques (OD / OG / EP) issus d'une
-   ordonnance externe fournie par le client. Aucun diagnostic médical.
-   Stockage local temporaire (localStorage via OPTIGEST_FIREBASE.localDb).
+   OPTIGEST v3.0 — Module : Prescriptions
+   Feuille complète de saisie, archivage, recherche, modification et suppression
+   des prescriptions optiques (7 sections, calculs temps réel, signature).
+   Isolation multi-magasin (tenant_id / store_id) via localDb / Firestore.
+   Aucun diagnostic médical affiché ou suggéré.
    ========================================================================== */
 
 (function () {
   'use strict';
 
-  var localState = {
-    localSearch: '',
-    typeFilter: 'Toutes',
-    modalOpen: false,
-    editingId: null
+  var INSURANCE_OPTIONS = [
+    'Aucune',
+    'CNOPS',
+    'CNSS',
+    'AMO',
+    'RMA',
+    'Wafa Assurance',
+    'AXA Assurance',
+    'Allianz',
+    'Sanlam',
+    'AtlantaSanad',
+    'Autre'
+  ];
+
+  var OLD_EQUIPMENT_OPTIONS = [
+    'Lunettes',
+    'Lentilles',
+    'Lunettes + Lentilles',
+    'Premier équipement'
+  ];
+
+  var ACTIVITIES_OPTIONS = [
+    'Écrans',
+    'Lecture',
+    'Conduite',
+    'Sport',
+    'Plein air',
+    'Conduite de nuit'
+  ];
+
+  var PRESCRIBER_TYPE_OPTIONS = ['Ophtalmologiste', 'Optométriste'];
+
+  var PRISM_BASE_OPTIONS = [
+    'Aucune',
+    'Supérieure (H)',
+    'Inférieure (B)',
+    'Nasale (IN)',
+    'Temporale (EX)'
+  ];
+
+  var LENS_TYPE_OPTIONS = [
+    'Unifocal loin',
+    'Unifocal près',
+    'Progressif',
+    'Dégressif / Bureau',
+    'Freination myopie',
+    'Solaire à la vue',
+    'Plan (sans correction)'
+  ];
+
+  var LENS_MATERIAL_OPTIONS = [
+    'Organique 1.5',
+    'Organique 1.6',
+    'Organique 1.67',
+    'Organique 1.74',
+    'Polycarbonate',
+    'Minéral'
+  ];
+
+  var LENS_TREATMENT_OPTIONS = [
+    'Antireflet',
+    'Anti-rayures',
+    'Anti-lumière bleue',
+    'Photochromique / Transitions',
+    'Teinté solaire',
+    'Polarisé',
+    'Hydrophobe / Oléophobe',
+    'Miroité'
+  ];
+
+  var LENS_BRAND_OPTIONS = [
+    'Essilor',
+    'Zeiss',
+    'Hoya',
+    'Rodenstock',
+    'Nikon',
+    'Seiko',
+    'Novacel',
+    'Optiswiss',
+    'Kodak',
+    'Indo',
+    'Shamir',
+    'Autre'
+  ];
+
+  var ALL_LENS_RANGES = [
+    'Varilux',
+    'Eyezen',
+    'Crizal',
+    'Stellest',
+    'Transitions',
+    'SmartLife',
+    'DriveSafe',
+    'MyoCare',
+    'DuraVision',
+    'Hoyalux iD',
+    'MiYOSMART',
+    'Hi-Vision',
+    'Sensity',
+    'B.I.G. EXACT',
+    'SRC',
+    'Volcane',
+    'Leica Eyecare',
+    'SWISSVARIO',
+    'NEARIS',
+    'SMYLE',
+    'Autre'
+  ];
+
+  var LENS_RANGES_BY_BRAND = {
+    Essilor: ['Varilux', 'Eyezen', 'Crizal', 'Stellest', 'Transitions', 'Autre'],
+    Zeiss: ['SmartLife', 'DriveSafe', 'MyoCare', 'DuraVision', 'Autre'],
+    Hoya: ['Hoyalux iD', 'MiYOSMART', 'Hi-Vision', 'Sensity', 'Autre'],
+    Rodenstock: ['B.I.G. EXACT', 'Autre'],
+    Nikon: ['Transitions', 'Autre'],
+    Seiko: ['SRC', 'Autre'],
+    Novacel: ['Volcane', 'Leica Eyecare', 'Autre'],
+    Optiswiss: ['SWISSVARIO', 'Autre'],
+    Kodak: ['Transitions', 'Autre'],
+    Indo: ['NEARIS', 'SMYLE', 'Autre'],
+    Shamir: ['Autre'],
+    Autre: ALL_LENS_RANGES
   };
+
+  var FRAME_ORIGIN_OPTIONS = [
+    'Monture magasin',
+    'Monture fournie par le client (Bon état)',
+    'Monture fournie par le client (Usagée / À vérifier)'
+  ];
+
+  var FRAME_CATEGORY_OPTIONS = [
+    'Classiques',
+    'Luxe et couture',
+    'Créateurs',
+    'Sport et solaire',
+    'Sans marque / Générique'
+  ];
+
+  var FRAME_BRAND_OPTIONS = [
+    'Ray-Ban',
+    'Emporio Armani',
+    'Ralph Lauren',
+    'Carrera',
+    'Police',
+    'Polaroid',
+    'Gucci',
+    'Dolce & Gabbana',
+    'Marc Jacobs',
+    'Hugo Boss',
+    'Guess',
+    'Etnia Barcelona',
+    'Götti',
+    'Lunor',
+    'Jacques Durand',
+    'Clément Lunetier',
+    'Oliver Goldsmith',
+    'Julbo',
+    'Maui Jim',
+    'Vuarnet',
+    'Randolph',
+    'Autre'
+  ];
+
+  var FRAME_MATERIAL_OPTIONS = [
+    'Acétate',
+    'Métal',
+    'Titane',
+    'Injecté',
+    'Combinée (Acétate/Métal)',
+    'Bois / Corne'
+  ];
+
+  var FRAME_MOUNT_TYPE_OPTIONS = ['Cerclé', 'Demi-cerclé (Nylor)', 'Percé'];
+
+  var ORDER_STATUS_OPTIONS = [
+    'En attente',
+    'Commandée au laboratoire',
+    'En cours de montage',
+    'Prête en magasin',
+    'Livrée'
+  ];
+
+  var localState = {
+    loadedId: null,
+    selectedClientKey: '',
+    selectedPrescriptionId: '',
+    feedback: null, // { type: 'error' | 'success', message: string }
+    confirmDeleteOpen: false,
+    form: null
+  };
+
+  function todayYmd() {
+    var d = new Date();
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
+  function createEmptyForm(withDefaultVisitDate) {
+    return {
+      // 1. Informations générales du client
+      last_name: '',
+      first_name: '',
+      address: '',
+      phone: '',
+      email: '',
+      insurance: 'Aucune',
+      insurance_other: '',
+      visit_date: withDefaultVisitDate ? todayYmd() : '',
+
+      // 2. Antécédents et profil visuel
+      old_equipment: '',
+      old_correction: '',
+      activities: [],
+
+      // 3. Ordonnance médicale
+      prescriber_name: '',
+      prescriber_type: 'Ophtalmologiste',
+      prescription_date: '',
+      od_sphere: '',
+      od_cylinder: '',
+      od_axis: '',
+      od_addition: '',
+      od_prism: '',
+      od_prism_base: 'Aucune',
+      og_sphere: '',
+      og_cylinder: '',
+      og_axis: '',
+      og_addition: '',
+      og_prism: '',
+      og_prism_base: 'Aucune',
+
+      // 4. Mesures de l'opticien
+      ep_far_od: '',
+      ep_far_og: '',
+      ep_near_od: '',
+      ep_near_og: '',
+      height_od: '',
+      height_og: '',
+      vertex_distance: '',
+      pantoscopic_angle: '',
+      frame_wrap_angle: '',
+
+      // 5. Demande de verres
+      lens_type: '',
+      lens_material: '',
+      lens_treatments: [],
+      lens_brand: '',
+      lens_range: '',
+      lens_range_other: '',
+
+      // 6. Cadre / Monture
+      frame_origin: '',
+      frame_category: '',
+      frame_brand: '',
+      frame_model_ref: '',
+      frame_color_code: '',
+      frame_material: '',
+      frame_mount_type: '',
+      frame_calibre: '',
+      frame_bridge: '',
+      frame_temple: '',
+
+      // 7. Suivi commercial et atelier
+      price_frame: '',
+      price_lens_od: '',
+      price_lens_og: '',
+      discount_value: '',
+      discount_type: 'MAD',
+      insurance_coverage: '',
+      advance_paid: '',
+      order_date: '',
+      estimated_delivery_date: '',
+      order_status: 'En attente',
+      signature_data: '',
+      signature_agreed: false
+    };
+  }
+
+  if (!localState.form) {
+    localState.form = createEmptyForm(true);
+  }
 
   function escapeHtml(str) {
     return String(str == null ? '' : str)
@@ -30,19 +308,32 @@
     return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
   }
 
-  function todayYmd() {
-    var d = new Date();
-    var y = d.getFullYear();
-    var m = String(d.getMonth() + 1).padStart(2, '0');
-    var day = String(d.getDate()).padStart(2, '0');
-    return y + '-' + m + '-' + day;
+  function toNum(val) {
+    var n = parseFloat(String(val == null ? '' : val).replace(',', '.'));
+    return isNaN(n) ? 0 : n;
   }
 
-  function hasAddition(p) {
-    var odAdd = String(p.od_addition || '').trim();
-    var ogAdd = String(p.og_addition || '').trim();
-    return (odAdd && odAdd !== '—' && odAdd !== '0' && odAdd !== '0.00') ||
-      (ogAdd && ogAdd !== '—' && ogAdd !== '0' && ogAdd !== '0.00');
+  function formatMoney(val) {
+    return toNum(val).toFixed(2) + ' MAD';
+  }
+
+  function computeFinancials(f) {
+    var frame = Math.max(0, toNum(f.price_frame));
+    var od = Math.max(0, toNum(f.price_lens_od));
+    var og = Math.max(0, toNum(f.price_lens_og));
+    var gross = frame + od + og;
+    var discVal = Math.max(0, toNum(f.discount_value));
+    var discountMad = f.discount_type === '%' ? gross * (Math.min(discVal, 100) / 100) : discVal;
+    var totalTtc = Math.max(0, gross - discountMad);
+    var coverage = Math.max(0, toNum(f.insurance_coverage));
+    var clientRemaining = Math.max(0, totalTtc - coverage);
+    var advance = Math.max(0, toNum(f.advance_paid));
+    var balanceDue = Math.max(0, clientRemaining - advance);
+    return {
+      totalTtc: totalTtc,
+      clientRemaining: clientRemaining,
+      balanceDue: balanceDue
+    };
   }
 
   function ensurePrescriptionsSeeded() {
@@ -73,6 +364,283 @@
     return existing;
   }
 
+  function splitFullName(fullName) {
+    var parts = String(fullName || '').trim().split(/\s+/);
+    if (parts.length <= 1) {
+      return { first_name: parts[0] || '', last_name: '' };
+    }
+    return {
+      first_name: parts[0],
+      last_name: parts.slice(1).join(' ')
+    };
+  }
+
+  function buildFullName(firstName, lastName) {
+    return (String(firstName || '').trim() + ' ' + String(lastName || '').trim()).trim();
+  }
+
+  function normalizeClientKey(name) {
+    return String(name || '').trim().toLowerCase();
+  }
+
+  function upsertClientFromForm(form, storeId, tenantId) {
+    var fb = window.OPTIGEST_FIREBASE;
+    if (!fb || !fb.localDb) {
+      return null;
+    }
+    var fullName = buildFullName(form.first_name, form.last_name);
+    var clients = getClientsList();
+    var match = clients.find(function (c) {
+      return (
+        normalizeClientKey(c.full_name) === normalizeClientKey(fullName) &&
+        (c.store_id === storeId || !storeId)
+      );
+    });
+
+    if (match) {
+      var patch = {
+        full_name: fullName,
+        phone: form.phone || match.phone || '',
+        email: form.email || match.email || '',
+        address: form.address || match.address || '',
+        insurance: form.insurance === 'Autre' ? form.insurance_other || 'Autre' : form.insurance || match.insurance || 'Aucune'
+      };
+      fb.localDb.update(fb.COLLECTIONS.CLIENTS, match.id, patch);
+      return match.id;
+    }
+
+    var newId = 'cli_' + Date.now().toString(36);
+    var newClient = {
+      id: newId,
+      tenant_id: tenantId || 'demo-tenant',
+      store_id: storeId || 'MAG-A',
+      code: 'CL-' + String(clients.length + 1).padStart(3, '0'),
+      full_name: fullName,
+      phone: form.phone || '',
+      email: form.email || '',
+      address: form.address || '',
+      insurance: form.insurance === 'Autre' ? form.insurance_other || 'Autre' : form.insurance || 'Aucune',
+      last_visit: form.visit_date || todayYmd(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+    var updated = [newClient].concat(clients);
+    fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, updated);
+    return newId;
+  }
+
+  function syncFirestoreRecord(action, collectionName, id, payload) {
+    var fb = window.OPTIGEST_FIREBASE;
+    if (!fb || fb.isBypassAuth() || fb.isDemoMode()) {
+      return;
+    }
+    var db = fb.getDb && fb.getDb();
+    if (!db) {
+      return;
+    }
+    try {
+      if (action === 'create' || action === 'update') {
+        db.collection(collectionName).doc(id).set(payload, { merge: true }).catch(function () {});
+      } else if (action === 'delete') {
+        db.collection(collectionName).doc(id).delete().catch(function () {});
+      }
+    } catch (e) {
+      // Ne pas bloquer l'interface locale si réseau indisponible
+    }
+  }
+
+  function mapPrescriptionToForm(p, clientsList) {
+    var base = createEmptyForm(false);
+    var matchedClient = (clientsList || []).find(function (c) {
+      return c.id === p.client_id || normalizeClientKey(c.full_name) === normalizeClientKey(p.client_name);
+    });
+    var split = splitFullName(p.client_name || (matchedClient && matchedClient.full_name) || '');
+
+    var rawInsurance = p.insurance || (matchedClient && matchedClient.insurance) || 'Aucune';
+    var isStandardInsurance = INSURANCE_OPTIONS.indexOf(rawInsurance) !== -1;
+
+    var rawRange = p.lens_range || '';
+    var isStandardRange = !rawRange || ALL_LENS_RANGES.indexOf(rawRange) !== -1;
+
+    return Object.assign(base, {
+      last_name: p.last_name != null ? p.last_name : split.last_name,
+      first_name: p.first_name != null ? p.first_name : split.first_name,
+      address: p.address != null ? p.address : (matchedClient && matchedClient.address) || '',
+      phone: p.phone != null ? p.phone : (matchedClient && matchedClient.phone) || '',
+      email: p.email != null ? p.email : (matchedClient && matchedClient.email) || '',
+      insurance: isStandardInsurance ? rawInsurance : 'Autre',
+      insurance_other: isStandardInsurance ? p.insurance_other || '' : rawInsurance,
+      visit_date: p.visit_date || p.prescription_date || '',
+
+      old_equipment: p.old_equipment || '',
+      old_correction: p.old_correction || '',
+      activities: Array.isArray(p.activities) ? p.activities.slice() : [],
+
+      prescriber_name: p.prescriber_name || '',
+      prescriber_type: p.prescriber_type || 'Ophtalmologiste',
+      prescription_date: p.prescription_date || '',
+      od_sphere: cleanNumStr(p.od_sphere),
+      od_cylinder: cleanNumStr(p.od_cylinder),
+      od_axis: cleanAngleStr(p.od_axis),
+      od_addition: cleanNumStr(p.od_addition),
+      od_prism: cleanNumStr(p.od_prism),
+      od_prism_base: p.od_prism_base || 'Aucune',
+      og_sphere: cleanNumStr(p.og_sphere),
+      og_cylinder: cleanNumStr(p.og_cylinder),
+      og_axis: cleanAngleStr(p.og_axis),
+      og_addition: cleanNumStr(p.og_addition),
+      og_prism: cleanNumStr(p.og_prism),
+      og_prism_base: p.og_prism_base || 'Aucune',
+
+      ep_far_od: cleanNumStr(p.ep_far_od),
+      ep_far_og: cleanNumStr(p.ep_far_og),
+      ep_near_od: cleanNumStr(p.ep_near_od),
+      ep_near_og: cleanNumStr(p.ep_near_og),
+      height_od: cleanNumStr(p.height_od),
+      height_og: cleanNumStr(p.height_og),
+      vertex_distance: cleanNumStr(p.vertex_distance),
+      pantoscopic_angle: cleanNumStr(p.pantoscopic_angle),
+      frame_wrap_angle: cleanNumStr(p.frame_wrap_angle),
+
+      lens_type: p.lens_type || '',
+      lens_material: p.lens_material || '',
+      lens_treatments: Array.isArray(p.lens_treatments) ? p.lens_treatments.slice() : [],
+      lens_brand: p.lens_brand || '',
+      lens_range: isStandardRange ? rawRange : 'Autre',
+      lens_range_other: isStandardRange ? p.lens_range_other || '' : rawRange,
+
+      frame_origin: p.frame_origin || '',
+      frame_category: p.frame_category || '',
+      frame_brand: p.frame_brand || '',
+      frame_model_ref: p.frame_model_ref || '',
+      frame_color_code: p.frame_color_code || '',
+      frame_material: p.frame_material || '',
+      frame_mount_type: p.frame_mount_type || '',
+      frame_calibre: cleanNumStr(p.frame_calibre),
+      frame_bridge: cleanNumStr(p.frame_bridge),
+      frame_temple: cleanNumStr(p.frame_temple),
+
+      price_frame: cleanNumStr(p.price_frame),
+      price_lens_od: cleanNumStr(p.price_lens_od),
+      price_lens_og: cleanNumStr(p.price_lens_og),
+      discount_value: cleanNumStr(p.discount_value),
+      discount_type: p.discount_type || 'MAD',
+      insurance_coverage: cleanNumStr(p.insurance_coverage),
+      advance_paid: cleanNumStr(p.advance_paid),
+      order_date: p.order_date || '',
+      estimated_delivery_date: p.estimated_delivery_date || '',
+      order_status: p.order_status || 'En attente',
+      signature_data: p.signature_data || '',
+      signature_agreed: Boolean(p.signature_agreed)
+    });
+  }
+
+  function cleanNumStr(v) {
+    if (v == null || v === '—' || v === '') {
+      return '';
+    }
+    return String(v).replace(/[^\d.,+-]/g, '');
+  }
+
+  function cleanAngleStr(v) {
+    if (v == null || v === '—' || v === '') {
+      return '';
+    }
+    return String(v).replace(/[^\d]/g, '');
+  }
+
+  function buildOptionsHtml(list, selectedValue, placeholder) {
+    var html = '';
+    if (placeholder !== undefined && placeholder !== null) {
+      html += '<option value="">' + escapeHtml(placeholder) + '</option>';
+    }
+    list.forEach(function (opt) {
+      var val = typeof opt === 'string' ? opt : opt.value;
+      var lbl = typeof opt === 'string' ? opt : opt.label;
+      var sel = String(val) === String(selectedValue || '') ? ' selected' : '';
+      html += '<option value="' + escapeHtml(val) + '"' + sel + '>' + escapeHtml(lbl) + '</option>';
+    });
+    return html;
+  }
+
+  function renderCheckboxesHtml(name, options, selectedList) {
+    var set = {};
+    (selectedList || []).forEach(function (item) {
+      set[item] = true;
+    });
+    return options
+      .map(function (opt) {
+        var checked = set[opt] ? ' checked' : '';
+        return (
+          '<label class="prs-check-chip">' +
+          '<input type="checkbox" name="' +
+          escapeHtml(name) +
+          '" value="' +
+          escapeHtml(opt) +
+          '"' +
+          checked +
+          '>' +
+          '<span>' +
+          escapeHtml(opt) +
+          '</span>' +
+          '</label>'
+        );
+      })
+      .join('');
+  }
+
+  function getClientOptionsAndVisits(allClients, storePrescriptions) {
+    var clientMap = {};
+    allClients.forEach(function (c) {
+      var key = normalizeClientKey(c.full_name);
+      if (key && !clientMap[key]) {
+        clientMap[key] = {
+          key: key,
+          label: (c.full_name || '').trim(),
+          id: c.id
+        };
+      }
+    });
+    storePrescriptions.forEach(function (p) {
+      var name = (p.client_name || buildFullName(p.first_name, p.last_name)).trim();
+      var key = normalizeClientKey(name);
+      if (key && !clientMap[key]) {
+        clientMap[key] = {
+          key: key,
+          label: name,
+          id: p.client_id || ''
+        };
+      }
+    });
+
+    var clientList = Object.keys(clientMap)
+      .map(function (k) {
+        return clientMap[k];
+      })
+      .sort(function (a, b) {
+        return a.label.localeCompare(b.label, 'fr');
+      });
+
+    var visitsForSelected = [];
+    if (localState.selectedClientKey) {
+      visitsForSelected = storePrescriptions
+        .filter(function (p) {
+          var pName = (p.client_name || buildFullName(p.first_name, p.last_name)).trim();
+          return normalizeClientKey(pName) === localState.selectedClientKey;
+        })
+        .sort(function (a, b) {
+          var da = a.visit_date || a.prescription_date || '';
+          var db = b.visit_date || b.prescription_date || '';
+          return String(db).localeCompare(String(da));
+        });
+    }
+
+    return {
+      clients: clientList,
+      visits: visitsForSelected
+    };
+  }
+
   function renderPrescriptionsPage(container, state, handlers) {
     var data = window.OPTIGEST_DATA;
     var fb = window.OPTIGEST_FIREBASE;
@@ -81,11 +649,8 @@
       storesList.find(function (s) {
         return s.id === state.storeId;
       }) || storesList[0];
-
-    var storeMap = {};
-    storesList.forEach(function (s) {
-      storeMap[s.id] = s.shortName || s.name;
-    });
+    var targetStoreId = state.storeId === 'ALL' ? 'MAG-A' : state.storeId;
+    var tenantId = state.tenantId || (fb && fb.DEV_PROFILE && fb.DEV_PROFILE.tenant_id) || 'demo-tenant';
 
     var allPrescriptions = ensurePrescriptionsSeeded();
     var allClients = getClientsList();
@@ -93,475 +658,902 @@
     var storePrescriptions = allPrescriptions.filter(function (p) {
       return state.storeId === 'ALL' || p.store_id === state.storeId;
     });
-
-    var progressiveCount = storePrescriptions.filter(hasAddition).length;
-    var singleVisionCount = storePrescriptions.length - progressiveCount;
-
-    var combinedQuery = (localState.localSearch || state.searchQuery || '').trim().toLowerCase();
-    var filteredPrescriptions = storePrescriptions.filter(function (p) {
-      var isProg = hasAddition(p);
-      var matchType =
-        localState.typeFilter === 'Toutes' ||
-        (localState.typeFilter === 'Unifocales' && !isProg) ||
-        (localState.typeFilter === 'Avec addition' && isProg);
-
-      var matchSearch =
-        !combinedQuery ||
-        String(p.client_name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.prescriber_name || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.prescription_date || '').toLowerCase().indexOf(combinedQuery) !== -1 ||
-        String(p.notes || '').toLowerCase().indexOf(combinedQuery) !== -1;
-
-      return matchType && matchSearch;
-    });
-
-    var editingItem = localState.editingId
-      ? allPrescriptions.find(function (p) {
-          return p.id === localState.editingId;
-        })
-      : null;
-
-    var filterButtonsHtml = ['Toutes', 'Unifocales', 'Avec addition']
-      .map(function (label) {
-        var cls = localState.typeFilter === label ? ' is-active' : '';
-        return (
-          '<button type="button" class="filter-pill' +
-          cls +
-          '" data-prs-filter="' +
-          escapeHtml(label) +
-          '">' +
-          escapeHtml(label) +
-          '</button>'
-        );
-      })
-      .join('');
-
-    var rowsHtml = '';
-    if (filteredPrescriptions.length === 0) {
-      rowsHtml =
-        '<tr><td colspan="' +
-        (state.storeId === 'ALL' ? '8' : '7') +
-        '" class="table-empty">Aucune ordonnance optique archivée ne correspond aux critères.</td></tr>';
-    } else {
-      rowsHtml = filteredPrescriptions
-        .map(function (p) {
-          var isProg = hasAddition(p);
-          return (
-            '<tr>' +
-            '<td class="tabular-nums">' +
-            escapeHtml(formatDateFr(p.prescription_date)) +
-            '</td>' +
-            '<td>' +
-            '<span class="data-table__client">' +
-            escapeHtml(p.client_name || 'Client') +
-            '</span>' +
-            '<span class="data-table__equip">' +
-            escapeHtml(p.prescriber_name || 'Ordonnance externe') +
-            '</span>' +
-            '</td>' +
-            (state.storeId === 'ALL'
-              ? '<td>' + escapeHtml(storeMap[p.store_id] || p.store_id) + '</td>'
-              : '') +
-            '<td class="tabular-nums">' +
-            'Sph ' +
-            escapeHtml(p.od_sphere || '0.00') +
-            ' · Cyl ' +
-            escapeHtml(p.od_cylinder || '0.00') +
-            '<span class="data-table__equip">Axe ' +
-            escapeHtml(p.od_axis || '—') +
-            ' · Add ' +
-            escapeHtml(p.od_addition || '—') +
-            '</span>' +
-            '</td>' +
-            '<td class="tabular-nums">' +
-            'Sph ' +
-            escapeHtml(p.og_sphere || '0.00') +
-            ' · Cyl ' +
-            escapeHtml(p.og_cylinder || '0.00') +
-            '<span class="data-table__equip">Axe ' +
-            escapeHtml(p.og_axis || '—') +
-            ' · Add ' +
-            escapeHtml(p.og_addition || '—') +
-            '</span>' +
-            '</td>' +
-            '<td class="tabular-nums">' +
-            escapeHtml(p.pupillary_distance || '—') +
-            '</td>' +
-            '<td><span class="status-badge ' +
-            (isProg ? 'status-badge--acompte' : 'status-badge--prete') +
-            '"><span class="status-badge__dot" aria-hidden="true"></span>' +
-            (isProg ? 'Avec addition' : 'Unifocale') +
-            '</span></td>' +
-            '<td>' +
-            '<div class="table-actions">' +
-            '<button type="button" class="btn btn--secondary btn--sm" data-prs-client="' +
-            escapeHtml(p.client_id || '') +
-            '">Fiche</button>' +
-            '<button type="button" class="btn btn--secondary btn--sm" data-prs-edit="' +
-            escapeHtml(p.id) +
-            '">Modifier</button>' +
-            '<button type="button" class="btn btn--danger-outline btn--sm" data-prs-delete="' +
-            escapeHtml(p.id) +
-            '">Supprimer</button>' +
-            '</div>' +
-            '</td>' +
-            '</tr>'
-          );
-        })
-        .join('');
-    }
-
-    var selectableClients = allClients.filter(function (c) {
+    var storeClients = allClients.filter(function (c) {
       return state.storeId === 'ALL' || c.store_id === state.storeId;
     });
-    if (selectableClients.length === 0) {
-      selectableClients = allClients;
-    }
 
-    var clientOptionsHtml = selectableClients
-      .map(function (c) {
-        var sel = editingItem && editingItem.client_id === c.id ? ' selected' : '';
-        return (
-          '<option value="' +
-          escapeHtml(c.id) +
-          '"' +
-          sel +
-          '>' +
-          escapeHtml((c.code ? c.code + ' — ' : '') + c.full_name) +
-          '</option>'
-        );
-      })
-      .join('');
+    var lookup = getClientOptionsAndVisits(storeClients, storePrescriptions);
+    var f = localState.form || createEmptyForm(true);
+    var fin = computeFinancials(f);
 
-    var defaultModalStore =
-      editingItem && editingItem.store_id
-        ? editingItem.store_id
-        : state.storeId === 'ALL'
-        ? 'MAG-A'
-        : state.storeId;
+    var rangeList = LENS_RANGES_BY_BRAND[f.lens_brand] || ALL_LENS_RANGES;
 
-    var storeOptionsHtml = storesList
-      .filter(function (s) {
-        return s.id !== 'ALL';
-      })
-      .map(function (s) {
-        var sel = s.id === defaultModalStore ? ' selected' : '';
-        return '<option value="' + escapeHtml(s.id) + '"' + sel + '>' + escapeHtml(s.name) + '</option>';
-      })
-      .join('');
+    var feedbackHtml = localState.feedback
+      ? '<div class="prs-feedback prs-feedback--' +
+        escapeHtml(localState.feedback.type) +
+        '" role="alert">' +
+        '<span>' +
+        escapeHtml(localState.feedback.message) +
+        '</span>' +
+        '<button type="button" class="prs-feedback__close" id="prs-feedback-close" aria-label="Fermer le message">&times;</button>' +
+        '</div>'
+      : '';
 
-    var modalHtml = localState.modalOpen
-      ? '<div class="modal-backdrop" id="prs-modal-backdrop">' +
-        '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="prs-modal-title">' +
+    var clientDropdownHtml =
+      '<option value="">-- Choisir un client (' +
+      lookup.clients.length +
+      ') --</option>' +
+      lookup.clients
+        .map(function (c) {
+          var sel = c.key === localState.selectedClientKey ? ' selected' : '';
+          return '<option value="' + escapeHtml(c.key) + '"' + sel + '>' + escapeHtml(c.label) + '</option>';
+        })
+        .join('');
+
+    var dateDropdownHtml = !localState.selectedClientKey
+      ? '<option value="">-- Choisir d’abord un client --</option>'
+      : lookup.visits.length === 0
+      ? '<option value="">Aucune prescription enregistrée</option>'
+      : '<option value="">-- Choisir une date (' +
+        lookup.visits.length +
+        ') --</option>' +
+        lookup.visits
+          .map(function (v) {
+            var ymd = v.visit_date || v.prescription_date || '';
+            var sel = v.id === localState.selectedPrescriptionId ? ' selected' : '';
+            return '<option value="' + escapeHtml(v.id) + '"' + sel + '>' + escapeHtml(formatDateFr(ymd)) + '</option>';
+          })
+          .join('');
+
+    var confirmModalHtml = localState.confirmDeleteOpen
+      ? '<div class="modal-backdrop" id="prs-delete-backdrop">' +
+        '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="prs-delete-title">' +
         '<div class="modal-card__header">' +
-        '<h2 class="modal-card__title" id="prs-modal-title">' +
-        (editingItem ? 'Modifier la prescription archivée' : 'Nouvelle prescription externe') +
-        '</h2>' +
-        '<button type="button" class="modal-card__close" id="prs-modal-close" aria-label="Fermer">&times;</button>' +
+        '<h2 class="modal-card__title" id="prs-delete-title">Confirmer la suppression</h2>' +
+        '<button type="button" class="modal-card__close" id="prs-delete-cancel-x" aria-label="Fermer">&times;</button>' +
         '</div>' +
-        '<form id="prs-form" class="modal-form">' +
-        '<div class="modal-form__grid">' +
-        '<div class="auth-form__field">' +
-        '<label for="prs-client-id">Client *</label>' +
-        '<select id="prs-client-id" required>' +
-        clientOptionsHtml +
-        '</select>' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="prs-store">Magasin (store_id)</label>' +
-        '<select id="prs-store">' +
-        storeOptionsHtml +
-        '</select>' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="prs-prescriber">Prescripteur externe *</label>' +
-        '<input type="text" id="prs-prescriber" required placeholder="Ex. Dr. M. Benjelloun (Externe)" value="' +
-        escapeHtml(editingItem ? editingItem.prescriber_name : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="prs-date">Date d’ordonnance *</label>' +
-        '<input type="date" id="prs-date" required value="' +
-        escapeHtml(editingItem ? editingItem.prescription_date : todayYmd()) +
-        '">' +
-        '</div>' +
-        '</div>' +
-        '<div class="prs-eye-section">' +
-        '<strong class="prs-eye-section__title">Œil Droit (OD)</strong>' +
-        '<div class="prs-eye-grid">' +
-        '<div class="auth-form__field"><label for="prs-od-sph">Sphère</label><input type="text" id="prs-od-sph" placeholder="-1.50" value="' +
-        escapeHtml(editingItem ? editingItem.od_sphere : '') +
-        '"></div>' +
-        '<div class="auth-form__field"><label for="prs-od-cyl">Cylindre</label><input type="text" id="prs-od-cyl" placeholder="-0.50" value="' +
-        escapeHtml(editingItem ? editingItem.od_cylinder : '') +
-        '"></div>' +
-        '<div class="auth-form__field"><label for="prs-od-axe">Axe</label><input type="text" id="prs-od-axe" placeholder="90°" value="' +
-        escapeHtml(editingItem ? editingItem.od_axis : '') +
-        '"></div>' +
-        '<div class="auth-form__field"><label for="prs-od-add">Addition</label><input type="text" id="prs-od-add" placeholder="— ou +2.00" value="' +
-        escapeHtml(editingItem ? editingItem.od_addition : '') +
-        '"></div>' +
-        '</div>' +
-        '</div>' +
-        '<div class="prs-eye-section">' +
-        '<strong class="prs-eye-section__title">Œil Gauche (OG)</strong>' +
-        '<div class="prs-eye-grid">' +
-        '<div class="auth-form__field"><label for="prs-og-sph">Sphère</label><input type="text" id="prs-og-sph" placeholder="-1.25" value="' +
-        escapeHtml(editingItem ? editingItem.og_sphere : '') +
-        '"></div>' +
-        '<div class="auth-form__field"><label for="prs-og-cyl">Cylindre</label><input type="text" id="prs-og-cyl" placeholder="-0.25" value="' +
-        escapeHtml(editingItem ? editingItem.og_cylinder : '') +
-        '"></div>' +
-        '<div class="auth-form__field"><label for="prs-og-axe">Axe</label><input type="text" id="prs-og-axe" placeholder="85°" value="' +
-        escapeHtml(editingItem ? editingItem.og_axis : '') +
-        '"></div>' +
-        '<div class="auth-form__field"><label for="prs-og-add">Addition</label><input type="text" id="prs-og-add" placeholder="— ou +2.00" value="' +
-        escapeHtml(editingItem ? editingItem.og_addition : '') +
-        '"></div>' +
-        '</div>' +
-        '</div>' +
-        '<div class="modal-form__grid">' +
-        '<div class="auth-form__field">' +
-        '<label for="prs-ep">Écart pupillaire (EP)</label>' +
-        '<input type="text" id="prs-ep" placeholder="Ex. 62 mm" value="' +
-        escapeHtml(editingItem ? editingItem.pupillary_distance : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="prs-notes">Notes techniques de montage</label>' +
-        '<input type="text" id="prs-notes" placeholder="Ex. Hauteur de centrage, verre aminci (sans diagnostic)" value="' +
-        escapeHtml(editingItem ? editingItem.notes || '' : '') +
-        '">' +
-        '</div>' +
-        '</div>' +
+        '<div class="modal-form">' +
+        '<p style="margin:0;color:var(--color-text-secondary);font-size:13.5px;">Voulez-vous vraiment supprimer cette fiche de prescription de la base de données ? Cette action est irréversible et videra la feuille.</p>' +
         '<div class="modal-card__footer">' +
-        '<button type="button" class="btn btn--secondary" id="prs-modal-cancel">Annuler</button>' +
-        '<button type="submit" class="btn btn--primary">' +
-        (editingItem ? 'Enregistrer les modifications' : 'Archiver la prescription') +
-        '</button>' +
+        '<button type="button" class="btn btn--secondary" id="prs-delete-cancel">Annuler</button>' +
+        '<button type="button" class="btn btn--primary" id="prs-delete-confirm">Confirmer la suppression</button>' +
         '</div>' +
-        '</form>' +
+        '</div>' +
         '</div>' +
         '</div>'
       : '';
 
     container.innerHTML =
-      '<section aria-labelledby="prescriptions-heading">' +
       '<div class="page-header">' +
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
-      '<h1 class="page-title" id="prescriptions-heading">Prescriptions</h1>' +
-      '<span class="demo-badge">Module 04 · Stockage local</span>' +
+      '<h1 class="page-title">Prescriptions</h1>' +
+      '<span class="demo-badge">' +
+      (localState.loadedId ? 'Mode édition · Fiche chargée' : 'Nouvelle saisie') +
+      '</span>' +
       '</div>' +
-      '<p class="page-subtitle">Archivage structuré des paramètres optiques (OD / OG / EP) pour <strong>' +
+      '<p class="page-subtitle">Feuille complète d’enregistrement optique, centrage, verres, monture et suivi commercial — ' +
       escapeHtml(activeStore.name) +
-      '</strong>.</p>' +
-      '</div>' +
-      '<div class="quick-actions">' +
-      '<button type="button" class="btn btn--primary" id="btn-new-prescription">+ Nouvelle prescription</button>' +
+      '.</p>' +
       '</div>' +
       '</div>' +
-      '<div class="scope-notice" role="note">' +
-      '<div class="scope-notice__text">' +
-      '<span><strong>Garde-fou réglementaire :</strong> cet espace sert uniquement à archiver les paramètres techniques d’ordonnances externes fournies par le client. Aucun diagnostic médical n’est affiché ni suggéré.</span>' +
+      feedbackHtml +
+      /* ===== DEUX ZONES D'ACTION EN HAUT ===== */
+      '<section class="prs-top-zones" aria-label="Zones d’action Prescriptions">' +
+      '<div class="prs-zone">' +
+      '<div class="prs-zone__header">' +
+      '<h2 class="prs-zone__title">1. Zone de saisie</h2>' +
+      '<span class="prs-zone__badge">Enregistrement direct</span>' +
+      '</div>' +
+      '<div class="prs-zone__actions">' +
+      '<button type="button" class="btn btn--primary" id="prs-btn-archive">Archiver</button>' +
+      '<button type="button" class="btn btn--secondary" id="prs-btn-refresh">Actualiser</button>' +
+      '<button type="button" class="btn btn--secondary" id="prs-btn-clear">Vider</button>' +
       '</div>' +
       '</div>' +
-      '<div class="kpi-grid kpi-grid--three" aria-label="Résumé des prescriptions">' +
-      '<article class="kpi-card kpi-card--primary">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Ordonnances archivées</span></div>' +
-      '<div class="kpi-card__value tabular-nums">' +
+      '<div class="prs-zone">' +
+      '<div class="prs-zone__header">' +
+      '<h2 class="prs-zone__title">2. Zone de modification</h2>' +
+      '<span class="prs-zone__badge">' +
       storePrescriptions.length +
+      ' fiche(s) archivée(s)</span>' +
       '</div>' +
-      '<div class="kpi-card__meta"><span>' +
-      escapeHtml(activeStore.shortName) +
-      '</span><span class="kpi-card__status kpi-card__status--primary">Dossiers optiques</span></div>' +
-      '</article>' +
-      '<article class="kpi-card kpi-card--success">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Unifocales</span></div>' +
-      '<div class="kpi-card__value tabular-nums">' +
-      singleVisionCount +
+      '<div class="prs-modify-controls">' +
+      '<div class="prs-field">' +
+      '<label for="prs-lookup-client">Nom &amp; Prénom du client</label>' +
+      '<select id="prs-lookup-client">' +
+      clientDropdownHtml +
+      '</select>' +
       '</div>' +
-      '<div class="kpi-card__meta"><span>Sans addition</span><span class="kpi-card__status kpi-card__status--success">Standard</span></div>' +
-      '</article>' +
-      '<article class="kpi-card kpi-card--accent">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Avec addition</span></div>' +
-      '<div class="kpi-card__value tabular-nums">' +
-      progressiveCount +
-      '</div>' +
-      '<div class="kpi-card__meta"><span>Verres progressifs / mi-distance</span><span class="kpi-card__status kpi-card__status--warning">Addition renseignée</span></div>' +
-      '</article>' +
-      '</div>' +
-      '<section class="panel-card" aria-labelledby="prs-table-title">' +
-      '<div class="panel-card__header">' +
-      '<div>' +
-      '<h2 class="panel-card__title" id="prs-table-title">Registre des prescriptions (' +
-      filteredPrescriptions.length +
-      ')</h2>' +
-      '<p class="panel-card__subtitle">Filtrez par client, prescripteur externe ou type d’équipement.</p>' +
-      '</div>' +
-      '<div class="clients-toolbar">' +
-      '<input type="search" id="prs-local-search" class="clients-toolbar__search" placeholder="Rechercher client ou prescripteur..." value="' +
-      escapeHtml(localState.localSearch) +
-      '">' +
-      '<div class="table-toolbar" role="group" aria-label="Filtrer par type">' +
-      filterButtonsHtml +
+      '<div class="prs-field">' +
+      '<label for="prs-lookup-date">Date de passage</label>' +
+      '<select id="prs-lookup-date"' +
+      (!localState.selectedClientKey ? ' disabled' : '') +
+      '>' +
+      dateDropdownHtml +
+      '</select>' +
       '</div>' +
       '</div>' +
+      '<div class="prs-zone__actions">' +
+      '<button type="button" class="btn btn--primary" id="prs-btn-find">Trouver</button>' +
+      '<button type="button" class="btn btn--primary" id="prs-btn-modify">Modifier</button>' +
+      '<button type="button" class="btn btn--secondary" id="prs-btn-delete">Supprimer</button>' +
       '</div>' +
-      '<div class="table-wrap">' +
-      '<table class="data-table">' +
-      '<thead>' +
-      '<tr>' +
-      '<th>Date</th>' +
-      '<th>Client &amp; Prescripteur</th>' +
-      (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
-      '<th>Œil Droit (OD)</th>' +
-      '<th>Œil Gauche (OG)</th>' +
-      '<th>EP</th>' +
-      '<th>Type</th>' +
-      '<th>Actions</th>' +
-      '</tr>' +
-      '</thead>' +
-      '<tbody>' +
-      rowsHtml +
-      '</tbody>' +
-      '</table>' +
       '</div>' +
       '</section>' +
-      modalHtml +
-      '</section>';
+      /* ===== FORMULAIRE 7 SECTIONS ===== */
+      '<form id="prs-main-form" class="prs-form" novalidate>' +
+      /* SECTION 1 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">1</span> Informations générales du client</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--4">' +
+      '<div class="prs-field"><label for="prs-last-name">Nom *</label><input type="text" id="prs-last-name" data-prs-field="last_name" value="' +
+      escapeHtml(f.last_name) +
+      '" placeholder="Ex. Benali" required></div>' +
+      '<div class="prs-field"><label for="prs-first-name">Prénom *</label><input type="text" id="prs-first-name" data-prs-field="first_name" value="' +
+      escapeHtml(f.first_name) +
+      '" placeholder="Ex. Salma" required></div>' +
+      '<div class="prs-field"><label for="prs-phone">N° de téléphone</label><input type="tel" id="prs-phone" data-prs-field="phone" value="' +
+      escapeHtml(f.phone) +
+      '" placeholder="Ex. 06 12 34 56 78"></div>' +
+      '<div class="prs-field"><label for="prs-email">E-mail</label><input type="email" id="prs-email" data-prs-field="email" value="' +
+      escapeHtml(f.email) +
+      '" placeholder="client@exemple.ma"></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--3">' +
+      '<div class="prs-field"><label for="prs-address">Adresse</label><input type="text" id="prs-address" data-prs-field="address" value="' +
+      escapeHtml(f.address) +
+      '" placeholder="Quartier, ville..."></div>' +
+      '<div class="prs-field"><label for="prs-insurance">Mutuelle ou assurance</label><select id="prs-insurance" data-prs-field="insurance">' +
+      buildOptionsHtml(INSURANCE_OPTIONS, f.insurance, null) +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-visit-date">Date de la visite</label><input type="date" id="prs-visit-date" data-prs-field="visit_date" value="' +
+      escapeHtml(f.visit_date) +
+      '"></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--3" id="prs-insurance-other-wrap"' +
+      (f.insurance === 'Autre' ? '' : ' hidden') +
+      '>' +
+      '<div class="prs-field"><label for="prs-insurance-other">Préciser la mutuelle / assurance</label><input type="text" id="prs-insurance-other" data-prs-field="insurance_other" value="' +
+      escapeHtml(f.insurance_other) +
+      '" placeholder="Nom de la mutuelle ou assurance"></div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      /* SECTION 2 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">2</span> Antécédents et profil visuel</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--2">' +
+      '<div class="prs-field"><label for="prs-old-equipment">Ancien équipement</label><select id="prs-old-equipment" data-prs-field="old_equipment">' +
+      buildOptionsHtml(OLD_EQUIPMENT_OPTIONS, f.old_equipment, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-old-correction">Ancienne correction</label><input type="text" id="prs-old-correction" data-prs-field="old_correction" value="' +
+      escapeHtml(f.old_correction) +
+      '" placeholder="Ex. OD -1.25 (-0.50) 90° / OG -1.00"></div>' +
+      '</div>' +
+      '<div>' +
+      '<span class="prs-checks-label">Activités principales</span>' +
+      '<div class="prs-checks">' +
+      renderCheckboxesHtml('activities', ACTIVITIES_OPTIONS, f.activities) +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      /* SECTION 3 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">3</span> Ordonnance médicale</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--3">' +
+      '<div class="prs-field"><label for="prs-prescriber-name">Nom du prescripteur</label><input type="text" id="prs-prescriber-name" data-prs-field="prescriber_name" value="' +
+      escapeHtml(f.prescriber_name) +
+      '" placeholder="Ex. Dr. M. Benjelloun"></div>' +
+      '<div class="prs-field"><label for="prs-prescriber-type">Type de prescripteur</label><select id="prs-prescriber-type" data-prs-field="prescriber_type">' +
+      buildOptionsHtml(PRESCRIBER_TYPE_OPTIONS, f.prescriber_type, null) +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-prescription-date">Date de l’ordonnance</label><input type="date" id="prs-prescription-date" data-prs-field="prescription_date" value="' +
+      escapeHtml(f.prescription_date) +
+      '"></div>' +
+      '</div>' +
+      '<div class="prs-eye-section">' +
+      '<div class="prs-eye-section__title">Œil Droit (OD)</div>' +
+      '<div class="prs-eye-grid--6">' +
+      '<div class="prs-field"><label for="prs-od-sph">Sphère (Sph)</label><input type="number" step="0.25" id="prs-od-sph" data-prs-field="od_sphere" value="' +
+      escapeHtml(f.od_sphere) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-od-cyl">Cylindre (Cyl)</label><input type="number" step="0.25" id="prs-od-cyl" data-prs-field="od_cylinder" value="' +
+      escapeHtml(f.od_cylinder) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-od-axis">Axe (0°–180°)</label><input type="number" min="0" max="180" step="1" id="prs-od-axis" data-prs-field="od_axis" value="' +
+      escapeHtml(f.od_axis) +
+      '" placeholder="0"></div>' +
+      '<div class="prs-field"><label for="prs-od-add">Addition (Add)</label><input type="number" min="0.50" max="3.50" step="0.25" id="prs-od-add" data-prs-field="od_addition" value="' +
+      escapeHtml(f.od_addition) +
+      '" placeholder="+0.50 à +3.50"></div>' +
+      '<div class="prs-field"><label for="prs-od-prism">Prisme</label><input type="number" step="0.25" min="0" id="prs-od-prism" data-prs-field="od_prism" value="' +
+      escapeHtml(f.od_prism) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-od-prism-base">Base du prisme</label><select id="prs-od-prism-base" data-prs-field="od_prism_base">' +
+      buildOptionsHtml(PRISM_BASE_OPTIONS, f.od_prism_base, null) +
+      '</select></div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="prs-eye-section">' +
+      '<div class="prs-eye-section__title">Œil Gauche (OG)</div>' +
+      '<div class="prs-eye-grid--6">' +
+      '<div class="prs-field"><label for="prs-og-sph">Sphère (Sph)</label><input type="number" step="0.25" id="prs-og-sph" data-prs-field="og_sphere" value="' +
+      escapeHtml(f.og_sphere) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-og-cyl">Cylindre (Cyl)</label><input type="number" step="0.25" id="prs-og-cyl" data-prs-field="og_cylinder" value="' +
+      escapeHtml(f.og_cylinder) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-og-axis">Axe (0°–180°)</label><input type="number" min="0" max="180" step="1" id="prs-og-axis" data-prs-field="og_axis" value="' +
+      escapeHtml(f.og_axis) +
+      '" placeholder="0"></div>' +
+      '<div class="prs-field"><label for="prs-og-add">Addition (Add)</label><input type="number" min="0.50" max="3.50" step="0.25" id="prs-og-add" data-prs-field="og_addition" value="' +
+      escapeHtml(f.og_addition) +
+      '" placeholder="+0.50 à +3.50"></div>' +
+      '<div class="prs-field"><label for="prs-og-prism">Prisme</label><input type="number" step="0.25" min="0" id="prs-og-prism" data-prs-field="og_prism" value="' +
+      escapeHtml(f.og_prism) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-og-prism-base">Base du prisme</label><select id="prs-og-prism-base" data-prs-field="og_prism_base">' +
+      buildOptionsHtml(PRISM_BASE_OPTIONS, f.og_prism_base, null) +
+      '</select></div>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      /* SECTION 4 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">4</span> Mesures de l’opticien (Centrage et montage)</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--3">' +
+      '<div class="prs-field"><label for="prs-ep-far-od">Écart pupillaire (EP) vision de loin — OD (mm)</label><input type="number" step="0.5" min="0" id="prs-ep-far-od" data-prs-field="ep_far_od" value="' +
+      escapeHtml(f.ep_far_od) +
+      '" placeholder="Ex. 31.0"></div>' +
+      '<div class="prs-field"><label for="prs-ep-far-og">Écart pupillaire (EP) vision de loin — OG (mm)</label><input type="number" step="0.5" min="0" id="prs-ep-far-og" data-prs-field="ep_far_og" value="' +
+      escapeHtml(f.ep_far_og) +
+      '" placeholder="Ex. 31.0"></div>' +
+      '<div class="prs-field"><label for="prs-ep-near-od">Écart pupillaire (EP) vision de près — OD (mm)</label><input type="number" step="0.5" min="0" id="prs-ep-near-od" data-prs-field="ep_near_od" value="' +
+      escapeHtml(f.ep_near_od) +
+      '" placeholder="Ex. 29.0"></div>' +
+      '<div class="prs-field"><label for="prs-ep-near-og">Écart pupillaire (EP) vision de près — OG (mm)</label><input type="number" step="0.5" min="0" id="prs-ep-near-og" data-prs-field="ep_near_og" value="' +
+      escapeHtml(f.ep_near_og) +
+      '" placeholder="Ex. 29.0"></div>' +
+      '<div class="prs-field"><label for="prs-height-od">Hauteur de montage (H) — OD (mm)</label><input type="number" step="0.5" min="0" id="prs-height-od" data-prs-field="height_od" value="' +
+      escapeHtml(f.height_od) +
+      '" placeholder="Ex. 18.5"></div>' +
+      '<div class="prs-field"><label for="prs-height-og">Hauteur de montage (H) — OG (mm)</label><input type="number" step="0.5" min="0" id="prs-height-og" data-prs-field="height_og" value="' +
+      escapeHtml(f.height_og) +
+      '" placeholder="Ex. 18.5"></div>' +
+      '<div class="prs-field"><label for="prs-vertex">Distance verre-œil (mm)</label><input type="number" step="0.5" min="0" id="prs-vertex" data-prs-field="vertex_distance" value="' +
+      escapeHtml(f.vertex_distance) +
+      '" placeholder="Ex. 12.0"></div>' +
+      '<div class="prs-field"><label for="prs-panto">Angle pantoscopique (°)</label><input type="number" step="0.5" id="prs-panto" data-prs-field="pantoscopic_angle" value="' +
+      escapeHtml(f.pantoscopic_angle) +
+      '" placeholder="Ex. 8"></div>' +
+      '<div class="prs-field"><label for="prs-wrap">Galbe de la monture (°)</label><input type="number" step="0.5" id="prs-wrap" data-prs-field="frame_wrap_angle" value="' +
+      escapeHtml(f.frame_wrap_angle) +
+      '" placeholder="Ex. 5"></div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      /* SECTION 5 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">5</span> Demande de verres</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--4">' +
+      '<div class="prs-field"><label for="prs-lens-type">Type de verre</label><select id="prs-lens-type" data-prs-field="lens_type">' +
+      buildOptionsHtml(LENS_TYPE_OPTIONS, f.lens_type, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-lens-material">Matière et indice</label><select id="prs-lens-material" data-prs-field="lens_material">' +
+      buildOptionsHtml(LENS_MATERIAL_OPTIONS, f.lens_material, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-lens-brand">Marque du verre / Verrier</label><select id="prs-lens-brand" data-prs-field="lens_brand">' +
+      buildOptionsHtml(LENS_BRAND_OPTIONS, f.lens_brand, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-lens-range">Gamme du verre</label><select id="prs-lens-range" data-prs-field="lens_range">' +
+      buildOptionsHtml(rangeList, f.lens_range, '-- Sélectionner --') +
+      '</select></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--4" id="prs-lens-range-other-wrap"' +
+      (f.lens_range === 'Autre' ? '' : ' hidden') +
+      '>' +
+      '<div class="prs-field"><label for="prs-lens-range-other">Préciser la gamme du verre</label><input type="text" id="prs-lens-range-other" data-prs-field="lens_range_other" value="' +
+      escapeHtml(f.lens_range_other) +
+      '" placeholder="Nom de la gamme"></div>' +
+      '</div>' +
+      '<div>' +
+      '<span class="prs-checks-label">Traitements et teintes</span>' +
+      '<div class="prs-checks">' +
+      renderCheckboxesHtml('lens_treatments', LENS_TREATMENT_OPTIONS, f.lens_treatments) +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      /* SECTION 6 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">6</span> Cadre / Monture</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--4">' +
+      '<div class="prs-field"><label for="prs-frame-origin">Origine</label><select id="prs-frame-origin" data-prs-field="frame_origin">' +
+      buildOptionsHtml(FRAME_ORIGIN_OPTIONS, f.frame_origin, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-frame-category">Catégorie de marque</label><select id="prs-frame-category" data-prs-field="frame_category">' +
+      buildOptionsHtml(FRAME_CATEGORY_OPTIONS, f.frame_category, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-frame-brand">Marque de la monture</label><select id="prs-frame-brand" data-prs-field="frame_brand">' +
+      buildOptionsHtml(FRAME_BRAND_OPTIONS, f.frame_brand, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-frame-ref">Référence du modèle</label><input type="text" id="prs-frame-ref" data-prs-field="frame_model_ref" value="' +
+      escapeHtml(f.frame_model_ref) +
+      '" placeholder="Ex. RB5154"></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--3">' +
+      '<div class="prs-field"><label for="prs-frame-color">Code couleur</label><input type="text" id="prs-frame-color" data-prs-field="frame_color_code" value="' +
+      escapeHtml(f.frame_color_code) +
+      '" placeholder="Ex. 2000 Noir"></div>' +
+      '<div class="prs-field"><label for="prs-frame-material">Matière</label><select id="prs-frame-material" data-prs-field="frame_material">' +
+      buildOptionsHtml(FRAME_MATERIAL_OPTIONS, f.frame_material, '-- Sélectionner --') +
+      '</select></div>' +
+      '<div class="prs-field"><label for="prs-frame-mount">Type de montage</label><select id="prs-frame-mount" data-prs-field="frame_mount_type">' +
+      buildOptionsHtml(FRAME_MOUNT_TYPE_OPTIONS, f.frame_mount_type, '-- Sélectionner --') +
+      '</select></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--3">' +
+      '<div class="prs-field"><label for="prs-frame-calibre">Dimension — Calibre (mm)</label><input type="number" step="1" min="0" id="prs-frame-calibre" data-prs-field="frame_calibre" value="' +
+      escapeHtml(f.frame_calibre) +
+      '" placeholder="Ex. 51"></div>' +
+      '<div class="prs-field"><label for="prs-frame-bridge">Dimension — Pont (mm)</label><input type="number" step="1" min="0" id="prs-frame-bridge" data-prs-field="frame_bridge" value="' +
+      escapeHtml(f.frame_bridge) +
+      '" placeholder="Ex. 21"></div>' +
+      '<div class="prs-field"><label for="prs-frame-temple">Dimension — Longueur des branches (mm)</label><input type="number" step="1" min="0" id="prs-frame-temple" data-prs-field="frame_temple" value="' +
+      escapeHtml(f.frame_temple) +
+      '" placeholder="Ex. 145"></div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      /* SECTION 7 */
+      '<section class="prs-section">' +
+      '<div class="prs-section__header">' +
+      '<h2 class="prs-section__title"><span class="prs-section__num">7</span> Suivi commercial et atelier</h2>' +
+      '</div>' +
+      '<div class="prs-section__body">' +
+      '<div class="prs-grid prs-grid--4">' +
+      '<div class="prs-field"><label for="prs-price-frame">Prix de la monture (MAD)</label><input type="number" step="0.01" min="0" id="prs-price-frame" data-prs-field="price_frame" data-prs-calc="1" value="' +
+      escapeHtml(f.price_frame) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-price-od">Prix du verre OD (MAD)</label><input type="number" step="0.01" min="0" id="prs-price-od" data-prs-field="price_lens_od" data-prs-calc="1" value="' +
+      escapeHtml(f.price_lens_od) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-price-og">Prix du verre OG (MAD)</label><input type="number" step="0.01" min="0" id="prs-price-og" data-prs-field="price_lens_og" data-prs-calc="1" value="' +
+      escapeHtml(f.price_lens_og) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field"><label for="prs-discount-val">Remise éventuelle</label><div class="prs-input-group"><input type="number" step="0.01" min="0" id="prs-discount-val" data-prs-field="discount_value" data-prs-calc="1" value="' +
+      escapeHtml(f.discount_value) +
+      '" placeholder="0"><select id="prs-discount-type" data-prs-field="discount_type" data-prs-calc="1">' +
+      buildOptionsHtml(['MAD', '%'], f.discount_type, null) +
+      '</select></div></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--5">' +
+      '<div class="prs-field prs-field--computed"><label for="prs-total-ttc">Total TTC</label><input type="text" id="prs-total-ttc" readonly value="' +
+      escapeHtml(formatMoney(fin.totalTtc)) +
+      '"></div>' +
+      '<div class="prs-field"><label for="prs-insurance-cov">Part prise en charge (MAD)</label><input type="number" step="0.01" min="0" id="prs-insurance-cov" data-prs-field="insurance_coverage" data-prs-calc="1" value="' +
+      escapeHtml(f.insurance_coverage) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field prs-field--computed"><label for="prs-client-rem">Reste à charge client</label><input type="text" id="prs-client-rem" readonly value="' +
+      escapeHtml(formatMoney(fin.clientRemaining)) +
+      '"></div>' +
+      '<div class="prs-field"><label for="prs-advance-paid">Avance versé (MAD)</label><input type="number" step="0.01" min="0" id="prs-advance-paid" data-prs-field="advance_paid" data-prs-calc="1" value="' +
+      escapeHtml(f.advance_paid) +
+      '" placeholder="0.00"></div>' +
+      '<div class="prs-field prs-field--computed"><label for="prs-balance-due">Solde restant à payer</label><input type="text" id="prs-balance-due" readonly value="' +
+      escapeHtml(formatMoney(fin.balanceDue)) +
+      '"></div>' +
+      '</div>' +
+      '<div class="prs-grid prs-grid--3">' +
+      '<div class="prs-field"><label for="prs-order-date">Date de commande</label><input type="date" id="prs-order-date" data-prs-field="order_date" value="' +
+      escapeHtml(f.order_date) +
+      '"></div>' +
+      '<div class="prs-field"><label for="prs-delivery-date">Date de livraison estimée</label><input type="date" id="prs-delivery-date" data-prs-field="estimated_delivery_date" value="' +
+      escapeHtml(f.estimated_delivery_date) +
+      '"></div>' +
+      '<div class="prs-field"><label for="prs-order-status">Statut de la commande</label><select id="prs-order-status" data-prs-field="order_status">' +
+      buildOptionsHtml(ORDER_STATUS_OPTIONS, f.order_status, null) +
+      '</select></div>' +
+      '</div>' +
+      '<div class="prs-signature-wrap">' +
+      '<span class="prs-checks-label">Signature du client</span>' +
+      '<div class="prs-signature-box">' +
+      '<canvas id="prs-signature-canvas" class="prs-signature-canvas" width="760" height="130"></canvas>' +
+      '</div>' +
+      '<div class="prs-signature-footer">' +
+      '<label class="prs-check-chip">' +
+      '<input type="checkbox" id="prs-signature-agreed"' +
+      (f.signature_agreed ? ' checked' : '') +
+      '>' +
+      '<span>Bon pour accord</span>' +
+      '</label>' +
+      '<button type="button" class="btn btn--secondary btn--sm" id="prs-signature-clear">Effacer la signature</button>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</section>' +
+      '</form>' +
+      confirmModalHtml;
 
-    var newBtn = container.querySelector('#btn-new-prescription');
-    if (newBtn) {
-      newBtn.addEventListener('click', function () {
-        localState.editingId = null;
-        localState.modalOpen = true;
+    bindFormEvents(container, state, handlers, targetStoreId, tenantId);
+  }
+
+  function bindFormEvents(container, state, handlers, targetStoreId, tenantId) {
+    var fb = window.OPTIGEST_FIREBASE;
+
+    function notify(msg) {
+      if (handlers && handlers.onNotify) {
+        handlers.onNotify(msg);
+      }
+    }
+
+    function setFeedback(type, message) {
+      localState.feedback = { type: type, message: message };
+      notify(message);
+    }
+
+    function refreshCalculatedFields() {
+      var fin = computeFinancials(localState.form);
+      var elTotal = document.getElementById('prs-total-ttc');
+      var elClientRem = document.getElementById('prs-client-rem');
+      var elBalance = document.getElementById('prs-balance-due');
+      if (elTotal) elTotal.value = formatMoney(fin.totalTtc);
+      if (elClientRem) elClientRem.value = formatMoney(fin.clientRemaining);
+      if (elBalance) elBalance.value = formatMoney(fin.balanceDue);
+    }
+
+    var feedbackCloseBtn = document.getElementById('prs-feedback-close');
+    if (feedbackCloseBtn) {
+      feedbackCloseBtn.addEventListener('click', function () {
+        localState.feedback = null;
         renderPrescriptionsPage(container, state, handlers);
       });
     }
 
-    var searchInput = container.querySelector('#prs-local-search');
-    if (searchInput) {
-      searchInput.addEventListener('input', function (e) {
-        localState.localSearch = e.target.value;
-        renderPrescriptionsPage(container, state, handlers);
-        var restored = container.querySelector('#prs-local-search');
-        if (restored) {
-          restored.focus();
-          restored.setSelectionRange(restored.value.length, restored.value.length);
+    // Input & select bindings (keep focus without full re-render)
+    container.querySelectorAll('[data-prs-field]').forEach(function (el) {
+      var field = el.getAttribute('data-prs-field');
+      var evt = el.tagName === 'SELECT' || el.type === 'date' ? 'change' : 'input';
+      el.addEventListener(evt, function () {
+        localState.form[field] = el.value;
+
+        if (field === 'insurance') {
+          var wrap = document.getElementById('prs-insurance-other-wrap');
+          if (wrap) wrap.hidden = el.value !== 'Autre';
         }
-      });
-    }
 
-    container.querySelectorAll('[data-prs-filter]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        localState.typeFilter = btn.getAttribute('data-prs-filter');
-        renderPrescriptionsPage(container, state, handlers);
-      });
-    });
-
-    container.querySelectorAll('[data-prs-client]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var cid = btn.getAttribute('data-prs-client');
-        if (cid && handlers && handlers.onOpenClientFile) {
-          handlers.onOpenClientFile(cid);
-        }
-      });
-    });
-
-    container.querySelectorAll('[data-prs-edit]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        localState.editingId = btn.getAttribute('data-prs-edit');
-        localState.modalOpen = true;
-        renderPrescriptionsPage(container, state, handlers);
-      });
-    });
-
-    container.querySelectorAll('[data-prs-delete]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var pid = btn.getAttribute('data-prs-delete');
-        var target = allPrescriptions.find(function (p) {
-          return p.id === pid;
-        });
-        var label = target ? target.client_name : pid;
-        if (window.confirm('Supprimer la prescription de « ' + label + ' » du stockage local ?')) {
-          fb.localDb.remove(fb.COLLECTIONS.PRESCRIPTIONS, pid).then(function () {
-            if (handlers && handlers.onNotify) {
-              handlers.onNotify('Prescription de « ' + label + ' » supprimée.');
+        if (field === 'lens_brand') {
+          var rangeSelect = document.getElementById('prs-lens-range');
+          var newRanges = LENS_RANGES_BY_BRAND[el.value] || ALL_LENS_RANGES;
+          if (rangeSelect) {
+            if (newRanges.indexOf(localState.form.lens_range) === -1) {
+              localState.form.lens_range = '';
             }
-            renderPrescriptionsPage(container, state, handlers);
-          });
+            rangeSelect.innerHTML = buildOptionsHtml(newRanges, localState.form.lens_range, '-- Sélectionner --');
+          }
+        }
+
+        if (field === 'lens_range') {
+          var rangeOtherWrap = document.getElementById('prs-lens-range-other-wrap');
+          if (rangeOtherWrap) rangeOtherWrap.hidden = el.value !== 'Autre';
+        }
+
+        if (el.hasAttribute('data-prs-calc')) {
+          refreshCalculatedFields();
         }
       });
     });
 
-    if (localState.modalOpen) {
-      var closeModal = function () {
-        localState.modalOpen = false;
-        localState.editingId = null;
+    // Checkboxes (activities & lens_treatments)
+    container.querySelectorAll('input[type="checkbox"][name="activities"], input[type="checkbox"][name="lens_treatments"]').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var name = cb.getAttribute('name');
+        var checked = [];
+        container.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').forEach(function (item) {
+          checked.push(item.value);
+        });
+        localState.form[name] = checked;
+      });
+    });
+
+    // Bon pour accord checkbox
+    var agreedCb = document.getElementById('prs-signature-agreed');
+    if (agreedCb) {
+      agreedCb.addEventListener('change', function () {
+        localState.form.signature_agreed = agreedCb.checked;
+      });
+    }
+
+    // Signature Canvas
+    initSignatureCanvas();
+
+    // Lookup client change -> update Date de passage dropdown
+    var lookupClient = document.getElementById('prs-lookup-client');
+    if (lookupClient) {
+      lookupClient.addEventListener('change', function () {
+        localState.selectedClientKey = lookupClient.value;
+        localState.selectedPrescriptionId = '';
+        localState.feedback = null;
         renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    var lookupDate = document.getElementById('prs-lookup-date');
+    if (lookupDate) {
+      lookupDate.addEventListener('change', function () {
+        localState.selectedPrescriptionId = lookupDate.value;
+      });
+    }
+
+    function buildRecordPayload(existingRecord, clientId) {
+      var f = localState.form;
+      var fin = computeFinancials(f);
+      var fullName = buildFullName(f.first_name, f.last_name);
+      var visitDate = f.visit_date || todayYmd();
+      var effectiveInsurance = f.insurance === 'Autre' ? (f.insurance_other || 'Autre').trim() : f.insurance;
+      var effectiveRange = f.lens_range === 'Autre' ? (f.lens_range_other || 'Autre').trim() : f.lens_range;
+      var epCombined =
+        f.ep_far_od && f.ep_far_og
+          ? f.ep_far_od + ' / ' + f.ep_far_og + ' mm'
+          : f.ep_far_od || f.ep_far_og || '—';
+
+      return Object.assign({}, existingRecord || {}, {
+        tenant_id: (existingRecord && existingRecord.tenant_id) || tenantId,
+        store_id: (existingRecord && existingRecord.store_id) || targetStoreId,
+        client_id: clientId || (existingRecord && existingRecord.client_id) || '',
+        client_name: fullName,
+        last_name: f.last_name.trim(),
+        first_name: f.first_name.trim(),
+        address: f.address.trim(),
+        phone: f.phone.trim(),
+        email: f.email.trim(),
+        insurance: effectiveInsurance,
+        insurance_other: f.insurance_other.trim(),
+        visit_date: visitDate,
+
+        old_equipment: f.old_equipment,
+        old_correction: f.old_correction.trim(),
+        activities: (f.activities || []).slice(),
+
+        prescriber_name: f.prescriber_name.trim() || 'Ordonnance externe',
+        prescriber_type: f.prescriber_type,
+        prescription_date: f.prescription_date || visitDate,
+        od_sphere: f.od_sphere || '0.00',
+        od_cylinder: f.od_cylinder || '0.00',
+        od_axis: f.od_axis ? f.od_axis + '°' : '—',
+        od_addition: f.od_addition || '—',
+        od_prism: f.od_prism || '',
+        od_prism_base: f.od_prism_base || 'Aucune',
+        og_sphere: f.og_sphere || '0.00',
+        og_cylinder: f.og_cylinder || '0.00',
+        og_axis: f.og_axis ? f.og_axis + '°' : '—',
+        og_addition: f.og_addition || '—',
+        og_prism: f.og_prism || '',
+        og_prism_base: f.og_prism_base || 'Aucune',
+
+        ep_far_od: f.ep_far_od,
+        ep_far_og: f.ep_far_og,
+        ep_near_od: f.ep_near_od,
+        ep_near_og: f.ep_near_og,
+        pupillary_distance: epCombined,
+        height_od: f.height_od,
+        height_og: f.height_og,
+        vertex_distance: f.vertex_distance,
+        pantoscopic_angle: f.pantoscopic_angle,
+        frame_wrap_angle: f.frame_wrap_angle,
+
+        lens_type: f.lens_type,
+        lens_material: f.lens_material,
+        lens_treatments: (f.lens_treatments || []).slice(),
+        lens_brand: f.lens_brand,
+        lens_range: effectiveRange,
+        lens_range_other: f.lens_range_other.trim(),
+
+        frame_origin: f.frame_origin,
+        frame_category: f.frame_category,
+        frame_brand: f.frame_brand,
+        frame_model_ref: f.frame_model_ref.trim(),
+        frame_color_code: f.frame_color_code.trim(),
+        frame_material: f.frame_material,
+        frame_mount_type: f.frame_mount_type,
+        frame_calibre: f.frame_calibre,
+        frame_bridge: f.frame_bridge,
+        frame_temple: f.frame_temple,
+
+        price_frame: toNum(f.price_frame),
+        price_lens_od: toNum(f.price_lens_od),
+        price_lens_og: toNum(f.price_lens_og),
+        discount_value: toNum(f.discount_value),
+        discount_type: f.discount_type || 'MAD',
+        total_ttc: fin.totalTtc,
+        insurance_coverage: toNum(f.insurance_coverage),
+        client_remaining: fin.clientRemaining,
+        advance_paid: toNum(f.advance_paid),
+        balance_due: fin.balanceDue,
+        order_date: f.order_date,
+        estimated_delivery_date: f.estimated_delivery_date,
+        order_status: f.order_status || 'En attente',
+        signature_data: f.signature_data || '',
+        signature_agreed: Boolean(f.signature_agreed),
+        updated_at: new Date().toISOString()
+      });
+    }
+
+    // ZONE 1 : ARCHIVER
+    var archiveBtn = document.getElementById('prs-btn-archive');
+    if (archiveBtn) {
+      archiveBtn.addEventListener('click', function () {
+        var ln = String(localState.form.last_name || '').trim();
+        var fn = String(localState.form.first_name || '').trim();
+        if (!ln || !fn) {
+          setFeedback('error', 'Veuillez saisir obligatoirement le Nom et le Prénom du client avant d’archiver.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+        var clientId = upsertClientFromForm(localState.form, targetStoreId, tenantId);
+        var newId = 'prs_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        var payload = buildRecordPayload(
+          {
+            id: newId,
+            tenant_id: tenantId,
+            store_id: targetStoreId,
+            created_at: new Date().toISOString()
+          },
+          clientId
+        );
+
+        var all = ensurePrescriptionsSeeded();
+        fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, [payload].concat(all));
+        syncFirestoreRecord('create', fb.COLLECTIONS.PRESCRIPTIONS, newId, payload);
+
+        localState.loadedId = null;
+        localState.selectedClientKey = '';
+        localState.selectedPrescriptionId = '';
+        localState.form = createEmptyForm(false);
+        setFeedback('success', 'Prescription de « ' + payload.client_name + ' » archivée avec succès. La feuille a été vidée.');
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    // ZONE 1 : ACTUALISER
+    var refreshBtn = document.getElementById('prs-btn-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function () {
+        setFeedback('success', 'Listes clients et dates de passage actualisées depuis la base de données.');
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    // ZONE 1 : VIDER
+    var clearBtn = document.getElementById('prs-btn-clear');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        localState.loadedId = null;
+        localState.form = createEmptyForm(false);
+        setFeedback('success', 'Tous les champs de la feuille Prescriptions ont été vidés.');
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    // ZONE 2 : TROUVER
+    var findBtn = document.getElementById('prs-btn-find');
+    if (findBtn) {
+      findBtn.addEventListener('click', function () {
+        if (!localState.selectedClientKey) {
+          setFeedback('error', 'Veuillez sélectionner un client dans la zone de modification.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+        if (!localState.selectedPrescriptionId) {
+          setFeedback('error', 'Veuillez sélectionner une date de passage pour ce client.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+        var all = ensurePrescriptionsSeeded();
+        var clients = getClientsList();
+        var found = all.find(function (p) {
+          return p.id === localState.selectedPrescriptionId;
+        });
+        if (!found) {
+          setFeedback('error', 'Aucune prescription trouvée pour cette sélection.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+        localState.loadedId = found.id;
+        localState.form = mapPrescriptionToForm(found, clients);
+        setFeedback(
+          'success',
+          'Fiche de « ' +
+            (found.client_name || buildFullName(found.first_name, found.last_name)) +
+            ' » (' +
+            formatDateFr(found.visit_date || found.prescription_date) +
+            ') chargée dans le formulaire.'
+        );
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    // ZONE 2 : MODIFIER
+    var modifyBtn = document.getElementById('prs-btn-modify');
+    if (modifyBtn) {
+      modifyBtn.addEventListener('click', function () {
+        if (!localState.loadedId) {
+          setFeedback('error', 'Aucune fiche n’est actuellement chargée. Sélectionnez un client, une date et cliquez sur « Trouver ».');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+        var ln = String(localState.form.last_name || '').trim();
+        var fn = String(localState.form.first_name || '').trim();
+        if (!ln || !fn) {
+          setFeedback('error', 'Le Nom et le Prénom du client sont obligatoires pour modifier la fiche.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+
+        var all = ensurePrescriptionsSeeded();
+        var existing = all.find(function (p) {
+          return p.id === localState.loadedId;
+        });
+        if (!existing) {
+          setFeedback('error', 'La fiche chargée est introuvable dans la base de données.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+
+        var clientId = upsertClientFromForm(localState.form, existing.store_id || targetStoreId, existing.tenant_id || tenantId);
+        var updatedPayload = buildRecordPayload(existing, clientId);
+        fb.localDb.update(fb.COLLECTIONS.PRESCRIPTIONS, existing.id, updatedPayload);
+        syncFirestoreRecord('update', fb.COLLECTIONS.PRESCRIPTIONS, existing.id, updatedPayload);
+
+        setFeedback('success', 'Fiche de « ' + updatedPayload.client_name + ' » mise à jour dans la base de données.');
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    // ZONE 2 : SUPPRIMER
+    var deleteBtn = document.getElementById('prs-btn-delete');
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', function () {
+        var targetId = localState.selectedPrescriptionId || localState.loadedId;
+        if (!targetId) {
+          setFeedback('error', 'Veuillez sélectionner un client et une date (ou charger une fiche) avant de supprimer.');
+          renderPrescriptionsPage(container, state, handlers);
+          return;
+        }
+        localState.confirmDeleteOpen = true;
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    var cancelDelete = function () {
+      localState.confirmDeleteOpen = false;
+      renderPrescriptionsPage(container, state, handlers);
+    };
+
+    var cancelBtn = document.getElementById('prs-delete-cancel');
+    var cancelX = document.getElementById('prs-delete-cancel-x');
+    var backdrop = document.getElementById('prs-delete-backdrop');
+    if (cancelBtn) cancelBtn.addEventListener('click', cancelDelete);
+    if (cancelX) cancelX.addEventListener('click', cancelDelete);
+    if (backdrop) {
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop) cancelDelete();
+      });
+    }
+
+    var confirmBtn = document.getElementById('prs-delete-confirm');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', function () {
+        var targetId = localState.selectedPrescriptionId || localState.loadedId;
+        if (targetId) {
+          fb.localDb.remove(fb.COLLECTIONS.PRESCRIPTIONS, targetId);
+          syncFirestoreRecord('delete', fb.COLLECTIONS.PRESCRIPTIONS, targetId);
+        }
+        localState.confirmDeleteOpen = false;
+        localState.loadedId = null;
+        localState.selectedPrescriptionId = '';
+        localState.form = createEmptyForm(false);
+        setFeedback('success', 'La fiche de prescription a été supprimée de la base de données et la feuille a été vidée.');
+        renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+  }
+
+  function initSignatureCanvas() {
+    var canvas = document.getElementById('prs-signature-canvas');
+    var clearBtn = document.getElementById('prs-signature-clear');
+    if (!canvas || !canvas.getContext) {
+      return;
+    }
+    var ctx = canvas.getContext('2d');
+    ctx.strokeStyle = '#102A32';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (localState.form && localState.form.signature_data) {
+      var img = new Image();
+      img.onload = function () {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       };
+      img.src = localState.form.signature_data;
+    }
 
-      var closeBtn = container.querySelector('#prs-modal-close');
-      var cancelBtn = container.querySelector('#prs-modal-cancel');
-      var backdrop = container.querySelector('#prs-modal-backdrop');
-      if (closeBtn) closeBtn.addEventListener('click', closeModal);
-      if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
-      if (backdrop) {
-        backdrop.addEventListener('click', function (e) {
-          if (e.target === backdrop) {
-            closeModal();
-          }
-        });
+    var drawing = false;
+
+    function getPos(e) {
+      var rect = canvas.getBoundingClientRect();
+      var clientX = e.touches && e.touches.length ? e.touches[0].clientX : e.clientX;
+      var clientY = e.touches && e.touches.length ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    function startDraw(e) {
+      drawing = true;
+      var p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      e.preventDefault();
+    }
+
+    function moveDraw(e) {
+      if (!drawing) return;
+      var p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      e.preventDefault();
+    }
+
+    function endDraw() {
+      if (!drawing) return;
+      drawing = false;
+      try {
+        localState.form.signature_data = canvas.toDataURL('image/png');
+      } catch (err) {
+        // ignore
       }
+    }
 
-      var form = container.querySelector('#prs-form');
-      if (form) {
-        form.addEventListener('submit', function (e) {
-          e.preventDefault();
-          var selectedClientId = container.querySelector('#prs-client-id').value;
-          var clientObj = allClients.find(function (c) {
-            return c.id === selectedClientId;
-          });
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    window.addEventListener('mouseup', endDraw);
 
-          var payload = {
-            client_id: selectedClientId,
-            client_name: clientObj ? clientObj.full_name : 'Client',
-            store_id: container.querySelector('#prs-store').value,
-            prescriber_name: container.querySelector('#prs-prescriber').value.trim(),
-            prescription_date: container.querySelector('#prs-date').value || todayYmd(),
-            od_sphere: container.querySelector('#prs-od-sph').value.trim() || '0.00',
-            od_cylinder: container.querySelector('#prs-od-cyl').value.trim() || '0.00',
-            od_axis: container.querySelector('#prs-od-axe').value.trim() || '—',
-            od_addition: container.querySelector('#prs-od-add').value.trim() || '—',
-            og_sphere: container.querySelector('#prs-og-sph').value.trim() || '0.00',
-            og_cylinder: container.querySelector('#prs-og-cyl').value.trim() || '0.00',
-            og_axis: container.querySelector('#prs-og-axe').value.trim() || '—',
-            og_addition: container.querySelector('#prs-og-add').value.trim() || '—',
-            pupillary_distance: container.querySelector('#prs-ep').value.trim() || '—',
-            notes: container.querySelector('#prs-notes').value.trim()
-          };
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    window.addEventListener('touchend', endDraw);
 
-          if (localState.editingId) {
-            fb.localDb.update(fb.COLLECTIONS.PRESCRIPTIONS, localState.editingId, payload).then(function () {
-              localState.modalOpen = false;
-              localState.editingId = null;
-              if (handlers && handlers.onNotify) {
-                handlers.onNotify('Prescription de « ' + payload.client_name + ' » mise à jour.');
-              }
-              renderPrescriptionsPage(container, state, handlers);
-            });
-          } else {
-            fb.localDb.create(fb.COLLECTIONS.PRESCRIPTIONS, payload).then(function () {
-              localState.modalOpen = false;
-              if (handlers && handlers.onNotify) {
-                handlers.onNotify('Nouvelle prescription archivée pour « ' + payload.client_name + ' ».');
-              }
-              renderPrescriptionsPage(container, state, handlers);
-            });
-          }
-        });
-      }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (localState.form) {
+          localState.form.signature_data = '';
+        }
+      });
     }
   }
 
