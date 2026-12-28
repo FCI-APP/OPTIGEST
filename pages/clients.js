@@ -1,7 +1,10 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Gestion des clients
-   Répertoire clients synchronisé avec les fiches Prescriptions
-   (coordonnées, mutuelle/assurance, visites et soldes restants en MAD).
+   OPTIGEST v3.0 — Gestion des clients (Feuille unifiée)
+   Regroupe en une seule feuille sans répétition :
+   - Le répertoire clients alimenté directement depuis Prescriptions après archivage
+   - Le dossier complet du client sélectionné (coordonnées, mutuelle, notes,
+     prescriptions OD/OG/centrage/verres/monture, commandes et paiements).
+   Aucun bouton "+ Nouveau client" : toute création passe par Prescriptions.
    ========================================================================== */
 
 (function () {
@@ -24,6 +27,7 @@
   var localState = {
     balanceFilter: 'Tous',
     localSearch: '',
+    activeTab: 'prescriptions',
     modalOpen: false,
     editingClientId: null
   };
@@ -43,12 +47,34 @@
     return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
   }
 
-  function todayYmd() {
-    var d = new Date();
-    var y = d.getFullYear();
-    var m = String(d.getMonth() + 1).padStart(2, '0');
-    var day = String(d.getDate()).padStart(2, '0');
-    return y + '-' + m + '-' + day;
+  function normalizeKey(str) {
+    return String(str || '').trim().toLowerCase();
+  }
+
+  function getInitials(name) {
+    var parts = String(name || 'CL').trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return String(name || 'CL').slice(0, 2).toUpperCase();
+  }
+
+  function getStatusClass(status) {
+    switch (status) {
+      case 'Livrée':
+        return 'status-badge--livree';
+      case 'Prête':
+      case 'Prête en magasin':
+        return 'status-badge--prete';
+      case 'En atelier':
+      case 'En cours de montage':
+      case 'Commandée au laboratoire':
+        return 'status-badge--atelier';
+      case 'Avance payée':
+        return 'status-badge--acompte';
+      default:
+        return 'status-badge--prete';
+    }
   }
 
   function ensureClientsSeeded() {
@@ -78,36 +104,49 @@
     return existing;
   }
 
-  function normalizeKey(str) {
-    return String(str || '').trim().toLowerCase();
+  function formatEyeSummary(p, side) {
+    var sph = p[side + '_sphere'] || '0.00';
+    var cyl = p[side + '_cylinder'] || '0.00';
+    var axis = p[side + '_axis'] || '—';
+    var add = p[side + '_addition'] || '—';
+    var prism = p[side + '_prism'];
+    var base = p[side + '_prism_base'];
+    var str = 'Sph ' + sph + ' · Cyl ' + cyl + ' · Axe ' + axis + ' · Add ' + add;
+    if (prism) {
+      str += ' · Prisme ' + prism + (base && base !== 'Aucune' ? ' (' + base + ')' : '');
+    }
+    return str;
   }
 
-  function generateNextCode(allClients) {
-    var year = new Date().getFullYear();
-    var maxSeq = 100;
-    allClients.forEach(function (c) {
-      var match = String(c.code || '').match(/(\d+)$/);
-      if (match) {
-        var n = parseInt(match[1], 10);
-        if (n > maxSeq) {
-          maxSeq = n;
-        }
-      }
-    });
-    return 'CLI-' + year + '-' + String(maxSeq + 1).padStart(4, '0');
+  function formatCentringSummary(p) {
+    if (p.ep_far_od || p.ep_far_og || p.height_od || p.height_og) {
+      var ep = 'EP Loin: ' + (p.ep_far_od || '—') + ' / ' + (p.ep_far_og || '—') + ' mm';
+      var h = p.height_od || p.height_og ? ' · H: ' + (p.height_od || '—') + ' / ' + (p.height_og || '—') + ' mm' : '';
+      return ep + h;
+    }
+    return p.pupillary_distance || '—';
+  }
+
+  function formatEquipmentSummary(p) {
+    var lensParts = [p.lens_type, p.lens_material, p.lens_brand, p.lens_range].filter(Boolean).join(' · ');
+    var frameParts = [p.frame_brand, p.frame_model_ref, p.frame_color_code].filter(Boolean).join(' ');
+    if (lensParts && frameParts) {
+      return frameParts + ' / ' + lensParts;
+    }
+    return frameParts || lensParts || '—';
   }
 
   function enrichClientFromPrescriptions(client, allPrescriptions) {
     var cKey = normalizeKey(client.full_name);
-    var matching = allPrescriptions.filter(function (p) {
-      return p.client_id === client.id || (cKey && normalizeKey(p.client_name) === cKey);
-    });
-
-    matching.sort(function (a, b) {
-      var da = a.visit_date || a.prescription_date || '';
-      var db = b.visit_date || b.prescription_date || '';
-      return String(db).localeCompare(String(da));
-    });
+    var matching = allPrescriptions
+      .filter(function (p) {
+        return p.client_id === client.id || (cKey && normalizeKey(p.client_name) === cKey);
+      })
+      .sort(function (a, b) {
+        var da = a.visit_date || a.prescription_date || '';
+        var db = b.visit_date || b.prescription_date || '';
+        return String(db).localeCompare(String(da));
+      });
 
     var latest = matching[0] || null;
     var prsDue = matching.reduce(function (sum, p) {
@@ -128,7 +167,7 @@
       last_visit: latestVisit,
       prescriptions_count: matching.length,
       effective_due_mad: effectiveDue,
-      latest_order_status: (latest && latest.order_status) || ''
+      prescriptions: matching
     });
   }
 
@@ -190,6 +229,18 @@
       return matchBalance && matchSearch;
     });
 
+    var selectedClient =
+      storeClients.find(function (c) {
+        return c.id === state.selectedClientId;
+      }) ||
+      filteredClients[0] ||
+      storeClients[0] ||
+      null;
+
+    if (selectedClient) {
+      state.selectedClientId = selectedClient.id;
+    }
+
     var editingClient = localState.editingClientId
       ? allClients.find(function (c) {
           return c.id === localState.editingClientId;
@@ -216,10 +267,11 @@
       rowsHtml =
         '<tr><td colspan="' +
         (state.storeId === 'ALL' ? '9' : '8') +
-        '" class="table-empty">Aucun client ne correspond à votre recherche.</td></tr>';
+        '" class="table-empty">Aucun client enregistré. Archivez une prescription pour alimenter cette liste.</td></tr>';
     } else {
       rowsHtml = filteredClients
         .map(function (client) {
+          var isSelected = selectedClient && selectedClient.id === client.id;
           var due = Number(client.effective_due_mad || 0);
           var dueHtml =
             due <= 0
@@ -227,7 +279,9 @@
               : '<span class="data-table__due--pending">' + escapeHtml(data.formatMad(due)) + '</span>';
 
           return (
-            '<tr>' +
+            '<tr' +
+            (isSelected ? ' style="background:#FFF7ED;"' : '') +
+            '>' +
             '<td><span class="data-table__ref">' +
             escapeHtml(client.code || client.id) +
             '</span></td>' +
@@ -236,7 +290,7 @@
             escapeHtml(client.full_name) +
             '</span>' +
             '<span class="data-table__equip">' +
-            escapeHtml([client.city, client.address].filter(Boolean).join(' · ') || 'Adresse non renseignée') +
+            escapeHtml([client.address, client.city].filter(Boolean).join(' · ') || 'Adresse non renseignée') +
             '</span>' +
             '</td>' +
             '<td class="tabular-nums">' +
@@ -262,9 +316,11 @@
             '</td>' +
             '<td>' +
             '<div class="table-actions">' +
-            '<button type="button" class="btn btn--primary btn--sm" data-client-view="' +
+            '<button type="button" class="btn btn--primary btn--sm" data-client-select="' +
             escapeHtml(client.id) +
-            '">Fiche</button>' +
+            '">' +
+            (isSelected ? 'Sélectionné' : 'Dossier') +
+            '</button>' +
             '<button type="button" class="btn btn--secondary btn--sm" data-client-edit="' +
             escapeHtml(client.id) +
             '">Modifier</button>' +
@@ -277,6 +333,234 @@
           );
         })
         .join('');
+    }
+
+    // Dossier détaillé du client sélectionné (regroupé sans répétition)
+    var detailHtml = '';
+    if (selectedClient) {
+      var selectedKey = normalizeKey(selectedClient.full_name);
+      var clientPrescriptions = selectedClient.prescriptions || [];
+      var clientOrders = data.ORDERS.filter(function (o) {
+        return normalizeKey(o.client) === selectedKey;
+      });
+      var prsEquipments = clientPrescriptions
+        .filter(function (p) {
+          return Number(p.total_ttc || 0) > 0 || p.frame_brand || p.lens_type;
+        })
+        .map(function (p) {
+          var total = Number(p.total_ttc || 0);
+          var due = Number(p.balance_due != null ? p.balance_due : Math.max(0, total - Number(p.advance_paid || 0)));
+          return {
+            ref: p.id,
+            equipment: formatEquipmentSummary(p),
+            totalMad: total,
+            dueMad: due,
+            dueState: due <= 0 ? 'zero' : 'pending',
+            date: formatDateFr(p.order_date || p.visit_date || p.prescription_date),
+            status: p.order_status || 'En attente'
+          };
+        });
+      var combinedOrders = clientOrders.concat(prsEquipments);
+      var clientPayments = (data.PAYMENTS || []).filter(function (p) {
+        return p.client_id === selectedClient.id || normalizeKey(p.client_name) === selectedKey;
+      });
+      var totalPurchasesMad = combinedOrders.reduce(function (sum, o) {
+        return sum + Number(o.total_mad || o.totalMad || 0);
+      }, 0);
+
+      var tabContentHtml = '';
+      if (localState.activeTab === 'prescriptions') {
+        var prescRows =
+          clientPrescriptions.length === 0
+            ? '<tr><td colspan="7" class="table-empty">Aucune prescription archivée pour ce client.</td></tr>'
+            : clientPrescriptions
+                .map(function (p) {
+                  var visitYmd = p.visit_date || p.prescription_date;
+                  var totalTtc = Number(p.total_ttc || 0);
+                  var balDue = Number(p.balance_due || 0);
+                  return (
+                    '<tr>' +
+                    '<td class="tabular-nums">' +
+                    escapeHtml(formatDateFr(visitYmd)) +
+                    '</td>' +
+                    '<td>' +
+                    escapeHtml(p.prescriber_name || 'Externe') +
+                    (p.prescriber_type ? '<span class="data-table__equip">' + escapeHtml(p.prescriber_type) + '</span>' : '') +
+                    '</td>' +
+                    '<td class="tabular-nums">' +
+                    escapeHtml(formatEyeSummary(p, 'od')) +
+                    '</td>' +
+                    '<td class="tabular-nums">' +
+                    escapeHtml(formatEyeSummary(p, 'og')) +
+                    '</td>' +
+                    '<td class="tabular-nums">' +
+                    escapeHtml(formatCentringSummary(p)) +
+                    '</td>' +
+                    '<td>' +
+                    escapeHtml(formatEquipmentSummary(p)) +
+                    '</td>' +
+                    '<td class="tabular-nums">' +
+                    (totalTtc > 0 ? escapeHtml(data.formatMad(totalTtc)) : '—') +
+                    (p.order_status
+                      ? '<span class="data-table__equip">' +
+                        escapeHtml(p.order_status) +
+                        (balDue > 0 ? ' · Reste ' + escapeHtml(data.formatMad(balDue)) : '') +
+                        '</span>'
+                      : '') +
+                    '</td>' +
+                    '</tr>'
+                  );
+                })
+                .join('');
+
+        tabContentHtml =
+          '<div class="table-wrap">' +
+          '<table class="data-table">' +
+          '<thead><tr><th>Date visite</th><th>Prescripteur</th><th>Œil Droit (OD)</th><th>Œil Gauche (OG)</th><th>Centrage (EP / H)</th><th>Verres &amp; Monture</th><th>Total &amp; Statut</th></tr></thead>' +
+          '<tbody>' +
+          prescRows +
+          '</tbody></table></div>';
+      } else if (localState.activeTab === 'orders') {
+        var orderRows =
+          combinedOrders.length === 0
+            ? '<tr><td colspan="6" class="table-empty">Aucune commande ou équipement enregistré pour ce client.</td></tr>'
+            : combinedOrders
+                .map(function (o) {
+                  var dueText = o.dueMad === 0 ? 'Soldé (0 MAD)' : data.formatMad(o.dueMad);
+                  var dueCls =
+                    o.dueState === 'zero'
+                      ? 'data-table__due--zero'
+                      : o.dueState === 'blocked'
+                      ? 'data-table__due--blocked'
+                      : 'data-table__due--pending';
+                  return (
+                    '<tr>' +
+                    '<td><span class="data-table__ref">' +
+                    escapeHtml(o.ref) +
+                    '</span></td>' +
+                    '<td>' +
+                    escapeHtml(o.equipment) +
+                    '</td>' +
+                    '<td class="data-table__amount tabular-nums">' +
+                    escapeHtml(data.formatMad(o.totalMad)) +
+                    '</td>' +
+                    '<td class="tabular-nums ' +
+                    dueCls +
+                    '">' +
+                    escapeHtml(dueText) +
+                    '</td>' +
+                    '<td class="tabular-nums">' +
+                    escapeHtml(o.date) +
+                    '</td>' +
+                    '<td><span class="status-badge ' +
+                    getStatusClass(o.status) +
+                    '"><span class="status-badge__dot" aria-hidden="true"></span>' +
+                    escapeHtml(o.status) +
+                    '</span></td>' +
+                    '</tr>'
+                  );
+                })
+                .join('');
+
+        tabContentHtml =
+          '<div class="table-wrap">' +
+          '<table class="data-table">' +
+          '<thead><tr><th>Référence</th><th>Équipement</th><th>Montant</th><th>Reste dû</th><th>Date</th><th>Statut</th></tr></thead>' +
+          '<tbody>' +
+          orderRows +
+          '</tbody></table></div>';
+      } else {
+        var payRows =
+          clientPayments.length === 0
+            ? '<tr><td colspan="5" class="table-empty">Aucun règlement enregistré pour ce client.</td></tr>'
+            : clientPayments
+                .map(function (pay) {
+                  return (
+                    '<tr>' +
+                    '<td><span class="data-table__ref">' +
+                    escapeHtml(pay.order_ref) +
+                    '</span></td>' +
+                    '<td class="data-table__amount tabular-nums">' +
+                    escapeHtml(data.formatMad(pay.amount_mad)) +
+                    '</td>' +
+                    '<td>' +
+                    escapeHtml(pay.payment_method) +
+                    '</td>' +
+                    '<td class="tabular-nums">' +
+                    escapeHtml(formatDateFr(pay.paid_at)) +
+                    '</td>' +
+                    '<td><span class="status-badge status-badge--livree"><span class="status-badge__dot" aria-hidden="true"></span>' +
+                    escapeHtml(pay.status) +
+                    '</span></td>' +
+                    '</tr>'
+                  );
+                })
+                .join('');
+
+        tabContentHtml =
+          '<div class="table-wrap">' +
+          '<table class="data-table">' +
+          '<thead><tr><th>Commande</th><th>Montant encaissé</th><th>Mode</th><th>Date</th><th>Statut</th></tr></thead>' +
+          '<tbody>' +
+          payRows +
+          '</tbody></table></div>';
+      }
+
+      detailHtml =
+        '<article class="panel-card client-profile-card" id="clients-dossier-section" style="margin-top:18px;">' +
+        '<div class="client-profile-card__main">' +
+        '<div class="client-profile-card__avatar" aria-hidden="true">' +
+        escapeHtml(getInitials(selectedClient.full_name)) +
+        '</div>' +
+        '<div class="client-profile-card__info">' +
+        '<div class="page-title-row">' +
+        '<h2 class="panel-card__title" style="font-size:19px;">Dossier : ' +
+        escapeHtml(selectedClient.full_name) +
+        '</h2>' +
+        '<span class="scope-notice__store">' +
+        escapeHtml(selectedClient.code || selectedClient.id) +
+        '</span>' +
+        '<span class="status-badge status-badge--prete">' +
+        escapeHtml(storeMap[selectedClient.store_id] || selectedClient.store_id) +
+        '</span>' +
+        '<span class="status-badge status-badge--livree">Total achats : ' +
+        escapeHtml(data.formatMad(totalPurchasesMad)) +
+        '</span>' +
+        '</div>' +
+        '<div class="client-profile-card__notes" style="margin-top:10px;padding-top:10px;">' +
+        '<label for="cf-notes-input" class="shell-card__meta-label">Notes administratives / préférences monture</label>' +
+        '<div class="client-notes-row">' +
+        '<input type="text" id="cf-notes-input" class="clients-toolbar__search" style="flex:1;" value="' +
+        escapeHtml(selectedClient.notes || '') +
+        '" placeholder="Ajouter une note commerciale ou préférence monture...">' +
+        '<button type="button" class="btn btn--primary btn--sm" id="cf-save-notes">Enregistrer la note</button>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</article>' +
+        '<section class="panel-card" aria-label="Historique détaillé du client">' +
+        '<div class="panel-card__header">' +
+        '<div class="table-toolbar" role="tablist" aria-label="Onglets dossier client">' +
+        '<button type="button" role="tab" class="filter-pill' +
+        (localState.activeTab === 'prescriptions' ? ' is-active' : '') +
+        '" data-cf-tab="prescriptions">Prescriptions (' +
+        clientPrescriptions.length +
+        ')</button>' +
+        '<button type="button" role="tab" class="filter-pill' +
+        (localState.activeTab === 'orders' ? ' is-active' : '') +
+        '" data-cf-tab="orders">Commandes &amp; Équipements (' +
+        combinedOrders.length +
+        ')</button>' +
+        '<button type="button" role="tab" class="filter-pill' +
+        (localState.activeTab === 'payments' ? ' is-active' : '') +
+        '" data-cf-tab="payments">Paiements (' +
+        clientPayments.length +
+        ')</button>' +
+        '</div>' +
+        '</div>' +
+        tabContentHtml +
+        '</section>';
     }
 
     var defaultModalStore =
@@ -302,76 +586,73 @@
       return '<option value="' + escapeHtml(ins) + '"' + sel + '>' + escapeHtml(ins) + '</option>';
     }).join('');
 
-    var modalHtml = localState.modalOpen
-      ? '<div class="modal-backdrop" id="client-modal-backdrop">' +
-        '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">' +
-        '<div class="modal-card__header">' +
-        '<h2 class="modal-card__title" id="client-modal-title">' +
-        (editingClient ? 'Modifier le client' : 'Nouveau client') +
-        '</h2>' +
-        '<button type="button" class="modal-card__close" id="client-modal-close" aria-label="Fermer">&times;</button>' +
-        '</div>' +
-        '<form id="client-form" class="modal-form">' +
-        '<div class="modal-form__grid">' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-full-name">Nom &amp; Prénom *</label>' +
-        '<input type="text" id="cli-full-name" required placeholder="Ex. Salma Benali" value="' +
-        escapeHtml(editingClient ? editingClient.full_name : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-phone">N° de téléphone *</label>' +
-        '<input type="tel" id="cli-phone" required placeholder="06 61 00 00 00" value="' +
-        escapeHtml(editingClient ? editingClient.phone : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-email">E-mail</label>' +
-        '<input type="email" id="cli-email" placeholder="client@exemple.ma" value="' +
-        escapeHtml(editingClient ? editingClient.email : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-insurance">Mutuelle ou assurance</label>' +
-        '<select id="cli-insurance">' +
-        insuranceOptionsHtml +
-        '</select>' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-city">Ville</label>' +
-        '<input type="text" id="cli-city" placeholder="Casablanca" value="' +
-        escapeHtml(editingClient ? editingClient.city : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-store">Magasin (store_id)</label>' +
-        '<select id="cli-store">' +
-        storeOptionsHtml +
-        '</select>' +
-        '</div>' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-address">Adresse</label>' +
-        '<input type="text" id="cli-address" placeholder="Quartier, boulevard..." value="' +
-        escapeHtml(editingClient ? editingClient.address : '') +
-        '">' +
-        '</div>' +
-        '<div class="auth-form__field">' +
-        '<label for="cli-notes">Notes administratives / préférences monture</label>' +
-        '<input type="text" id="cli-notes" placeholder="Ex. Préfère les montures légères (aucun diagnostic médical)" value="' +
-        escapeHtml(editingClient ? editingClient.notes : '') +
-        '">' +
-        '</div>' +
-        '<div class="modal-card__footer">' +
-        '<button type="button" class="btn btn--secondary" id="client-modal-cancel">Annuler</button>' +
-        '<button type="submit" class="btn btn--primary">' +
-        (editingClient ? 'Enregistrer les modifications' : 'Créer le client') +
-        '</button>' +
-        '</div>' +
-        '</form>' +
-        '</div>' +
-        '</div>'
-      : '';
+    var modalHtml =
+      localState.modalOpen && editingClient
+        ? '<div class="modal-backdrop" id="client-modal-backdrop">' +
+          '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">' +
+          '<div class="modal-card__header">' +
+          '<h2 class="modal-card__title" id="client-modal-title">Modifier le client</h2>' +
+          '<button type="button" class="modal-card__close" id="client-modal-close" aria-label="Fermer">&times;</button>' +
+          '</div>' +
+          '<form id="client-form" class="modal-form">' +
+          '<div class="modal-form__grid">' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-full-name">Nom &amp; Prénom *</label>' +
+          '<input type="text" id="cli-full-name" required value="' +
+          escapeHtml(editingClient.full_name) +
+          '">' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-phone">N° de téléphone *</label>' +
+          '<input type="tel" id="cli-phone" required value="' +
+          escapeHtml(editingClient.phone || '') +
+          '">' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-email">E-mail</label>' +
+          '<input type="email" id="cli-email" value="' +
+          escapeHtml(editingClient.email || '') +
+          '">' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-insurance">Mutuelle ou assurance</label>' +
+          '<select id="cli-insurance">' +
+          insuranceOptionsHtml +
+          '</select>' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-city">Ville</label>' +
+          '<input type="text" id="cli-city" value="' +
+          escapeHtml(editingClient.city || '') +
+          '">' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-store">Magasin (store_id)</label>' +
+          '<select id="cli-store">' +
+          storeOptionsHtml +
+          '</select>' +
+          '</div>' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-address">Adresse</label>' +
+          '<input type="text" id="cli-address" value="' +
+          escapeHtml(editingClient.address || '') +
+          '">' +
+          '</div>' +
+          '<div class="auth-form__field">' +
+          '<label for="cli-notes">Notes administratives / préférences monture</label>' +
+          '<input type="text" id="cli-notes" value="' +
+          escapeHtml(editingClient.notes || '') +
+          '">' +
+          '</div>' +
+          '<div class="modal-card__footer">' +
+          '<button type="button" class="btn btn--secondary" id="client-modal-cancel">Annuler</button>' +
+          '<button type="submit" class="btn btn--primary">Enregistrer les modifications</button>' +
+          '</div>' +
+          '</form>' +
+          '</div>' +
+          '</div>'
+        : '';
 
     container.innerHTML =
       '<section aria-labelledby="clients-heading">' +
@@ -380,12 +661,9 @@
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="clients-heading">Gestion des clients</h1>' +
       '</div>' +
-      '<p class="page-subtitle">Répertoire clients synchronisé avec les Prescriptions — <strong>' +
+      '<p class="page-subtitle">Répertoire et dossier détaillé des clients alimentés directement depuis la feuille Prescriptions — <strong>' +
       escapeHtml(activeStore.name) +
       '</strong>.</p>' +
-      '</div>' +
-      '<div class="quick-actions">' +
-      '<button type="button" class="btn btn--primary" id="btn-new-client">+ Nouveau client</button>' +
       '</div>' +
       '</div>' +
       '<div class="kpi-grid kpi-grid--three" aria-label="Résumé clients">' +
@@ -421,7 +699,7 @@
       '<h2 class="panel-card__title" id="clients-table-title">Liste des clients (' +
       filteredClients.length +
       ')</h2>' +
-      '<p class="panel-card__subtitle">Recherchez par nom, code, téléphone, email, mutuelle ou adresse.</p>' +
+      '<p class="panel-card__subtitle">Sélectionnez un client pour consulter ses prescriptions, équipements et paiements ci-dessous.</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
       '<input type="search" id="clients-local-search" class="clients-toolbar__search" placeholder="Filtrer la liste clients..." value="' +
@@ -453,17 +731,9 @@
       '</table>' +
       '</div>' +
       '</section>' +
+      detailHtml +
       modalHtml +
       '</section>';
-
-    var newBtn = container.querySelector('#btn-new-client');
-    if (newBtn) {
-      newBtn.addEventListener('click', function () {
-        localState.editingClientId = null;
-        localState.modalOpen = true;
-        renderClientsPage(container, state, handlers);
-      });
-    }
 
     var localSearchInput = container.querySelector('#clients-local-search');
     if (localSearchInput) {
@@ -485,14 +755,36 @@
       });
     });
 
-    container.querySelectorAll('[data-client-view]').forEach(function (btn) {
+    container.querySelectorAll('[data-client-select]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var cid = btn.getAttribute('data-client-view');
-        if (handlers && handlers.onOpenClientFile) {
-          handlers.onOpenClientFile(cid);
+        state.selectedClientId = btn.getAttribute('data-client-select');
+        renderClientsPage(container, state, handlers);
+        var dossier = container.querySelector('#clients-dossier-section');
+        if (dossier && dossier.scrollIntoView) {
+          dossier.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
       });
     });
+
+    container.querySelectorAll('[data-cf-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        localState.activeTab = btn.getAttribute('data-cf-tab');
+        renderClientsPage(container, state, handlers);
+      });
+    });
+
+    var saveNotesBtn = container.querySelector('#cf-save-notes');
+    if (saveNotesBtn && selectedClient && fb && fb.localDb) {
+      saveNotesBtn.addEventListener('click', function () {
+        var newNote = container.querySelector('#cf-notes-input').value.trim();
+        fb.localDb.update(fb.COLLECTIONS.CLIENTS, selectedClient.id, { notes: newNote }).then(function () {
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify('Note enregistrée pour « ' + selectedClient.full_name + ' ».');
+          }
+          renderClientsPage(container, state, handlers);
+        });
+      });
+    }
 
     container.querySelectorAll('[data-client-edit]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -511,6 +803,9 @@
         var label = target ? target.full_name : cid;
         if (window.confirm('Supprimer le client « ' + label + ' » ?')) {
           fb.localDb.remove(fb.COLLECTIONS.CLIENTS, cid).then(function () {
+            if (state.selectedClientId === cid) {
+              state.selectedClientId = null;
+            }
             if (handlers && handlers.onNotify) {
               handlers.onNotify('Client « ' + label + ' » supprimé.');
             }
@@ -520,7 +815,7 @@
       });
     });
 
-    if (localState.modalOpen) {
+    if (localState.modalOpen && editingClient) {
       var closeModal = function () {
         localState.modalOpen = false;
         localState.editingClientId = null;
@@ -552,31 +847,17 @@
             city: container.querySelector('#cli-city').value.trim(),
             store_id: container.querySelector('#cli-store').value,
             address: container.querySelector('#cli-address').value.trim(),
-            notes: container.querySelector('#cli-notes').value.trim(),
-            last_visit: todayYmd()
+            notes: container.querySelector('#cli-notes').value.trim()
           };
 
-          if (localState.editingClientId) {
-            fb.localDb.update(fb.COLLECTIONS.CLIENTS, localState.editingClientId, payload).then(function () {
-              localState.modalOpen = false;
-              localState.editingClientId = null;
-              if (handlers && handlers.onNotify) {
-                handlers.onNotify('Client « ' + payload.full_name + ' » mis à jour.');
-              }
-              renderClientsPage(container, state, handlers);
-            });
-          } else {
-            payload.code = generateNextCode(allClients);
-            payload.orders_count = 0;
-            payload.balance_due_mad = 0;
-            fb.localDb.create(fb.COLLECTIONS.CLIENTS, payload).then(function () {
-              localState.modalOpen = false;
-              if (handlers && handlers.onNotify) {
-                handlers.onNotify('Nouveau client « ' + payload.full_name + ' » enregistré.');
-              }
-              renderClientsPage(container, state, handlers);
-            });
-          }
+          fb.localDb.update(fb.COLLECTIONS.CLIENTS, localState.editingClientId, payload).then(function () {
+            localState.modalOpen = false;
+            localState.editingClientId = null;
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify('Client « ' + payload.full_name + ' » mis à jour.');
+            }
+            renderClientsPage(container, state, handlers);
+          });
         });
       }
     }
@@ -584,8 +865,4 @@
 
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
   window.OPTIGEST_PAGES.renderClientsPage = renderClientsPage;
-  window.OPTIGEST_PAGES.openNewClientModal = function () {
-    localState.editingClientId = null;
-    localState.modalOpen = true;
-  };
 })();

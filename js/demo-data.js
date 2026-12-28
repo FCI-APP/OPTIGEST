@@ -31,15 +31,6 @@
       description: 'Archivage structuré des ordonnances optiques fournies par le client, sans aucun diagnostic médical.'
     },
     {
-      id: 'client-file',
-      code: 'Module 02',
-      label: 'Fiche client',
-      status: 'active',
-      icon: ICONS.clientFile,
-      plannedPhase: 'Module actif (stockage local)',
-      description: 'Vue détaillée d’un client : coordonnées, historique des équipements, commandes et règlements.'
-    },
-    {
       id: 'clients',
       code: 'Module 03',
       label: 'Gestion des clients',

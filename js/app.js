@@ -257,13 +257,16 @@
           renderMainView();
         },
         onQuickShortcut: function (targetModuleId, noticeText) {
-          if (targetModuleId === 'clients' && pages.openNewClientModal) {
-            pages.openNewClientModal();
-          } else if (targetModuleId === 'orders' && pages.openNewOrderModal) {
+          if (targetModuleId === 'orders' && pages.openNewOrderModal) {
             pages.openNewOrderModal();
           }
+          if (targetModuleId === 'clients') {
+            navigateTo('prescriptions');
+            showToast('Saisissez et archivez le nouveau client depuis la feuille Prescriptions.');
+            return;
+          }
           navigateTo(targetModuleId);
-          if (noticeText && targetModuleId !== 'clients' && targetModuleId !== 'orders') {
+          if (noticeText && targetModuleId !== 'orders') {
             showToast(noticeText);
           }
         },
@@ -278,16 +281,7 @@
         },
         onOpenClientFile: function (clientId) {
           state.selectedClientId = clientId;
-          navigateTo('client-file');
-        }
-      });
-    } else if (currentModule.id === 'client-file' && pages.renderClientFilePage) {
-      pages.renderClientFilePage(elements.mainContent, state, {
-        onNotify: function (msg) {
-          showToast(msg);
-        },
-        onBackToClients: function () {
-          navigateTo('clients');
+          renderMainView();
         }
       });
     } else if (currentModule.id === 'prescriptions' && pages.renderPrescriptionsPage) {
@@ -297,7 +291,7 @@
         },
         onOpenClientFile: function (clientId) {
           state.selectedClientId = clientId;
-          navigateTo('client-file');
+          navigateTo('clients');
         }
       });
     } else if (currentModule.id === 'inventory' && pages.renderInventoryPage) {
