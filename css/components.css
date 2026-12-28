@@ -1979,35 +1979,49 @@
 }
 
 .ai-hub-avatar-lg {
-  width: 62px;
-  height: 62px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 3px solid #FC7519;
+  width: 114px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: contain;
+  padding: 4px;
+  border: 2px solid #FC7519;
   box-shadow: var(--shadow-sm);
   background: #FFFFFF;
   flex-shrink: 0;
 }
 
 .ai-hub-avatar-hero {
-  width: 92px;
-  height: 92px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 3px solid #FC7519;
+  width: 220px;
+  height: 124px;
+  border-radius: 14px;
+  object-fit: contain;
+  padding: 6px;
+  border: 2px solid #FC7519;
   box-shadow: var(--shadow-md);
   background: #FFFFFF;
-  margin: 0 auto 12px;
+  margin: 0 auto 14px;
   display: block;
 }
 
 .ai-hub-avatar-sm {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid #FC7519;
+  width: 72px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: contain;
+  padding: 2px;
+  border: 1.5px solid #FC7519;
   background: #FFFFFF;
+  flex-shrink: 0;
+}
+
+.ai-fab__avatar {
+  width: 58px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: contain;
+  padding: 2px;
+  background: #FFFFFF;
+  display: block;
   flex-shrink: 0;
 }
 
