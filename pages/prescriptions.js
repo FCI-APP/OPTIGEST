@@ -747,8 +747,6 @@
       '</div>' +
       '<div class="prs-zone__actions">' +
       '<button type="button" class="btn btn--primary" id="prs-btn-archive">Archiver</button>' +
-      '<button type="button" class="btn btn--secondary" id="prs-btn-refresh">Actualiser</button>' +
-      '<button type="button" class="btn btn--secondary" id="prs-btn-clear">Vider</button>' +
       '</div>' +
       '</div>' +
       '<div class="prs-zone">' +
@@ -1336,26 +1334,6 @@
       });
     }
 
-    // ZONE 1 : ACTUALISER
-    var refreshBtn = document.getElementById('prs-btn-refresh');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', function () {
-        setFeedback('success', 'Listes clients et dates de passage actualisées depuis la base de données.');
-        renderPrescriptionsPage(container, state, handlers);
-      });
-    }
-
-    // ZONE 1 : VIDER
-    var clearBtn = document.getElementById('prs-btn-clear');
-    if (clearBtn) {
-      clearBtn.addEventListener('click', function () {
-        localState.loadedId = null;
-        localState.form = createEmptyForm(false);
-        setFeedback('success', 'Tous les champs de la feuille Prescriptions ont été vidés.');
-        renderPrescriptionsPage(container, state, handlers);
-      });
-    }
-
     // ZONE 2 : TROUVER
     var findBtn = document.getElementById('prs-btn-find');
     if (findBtn) {
@@ -1557,6 +1535,16 @@
     }
   }
 
+  function clearPrescriptionsForm() {
+    localState.loadedId = null;
+    localState.form = createEmptyForm(false);
+    localState.feedback = {
+      type: 'success',
+      message: 'Tous les champs de la feuille Prescriptions ont été vidés.'
+    };
+  }
+
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
   window.OPTIGEST_PAGES.renderPrescriptionsPage = renderPrescriptionsPage;
+  window.OPTIGEST_PAGES.clearPrescriptionsForm = clearPrescriptionsForm;
 })();

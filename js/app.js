@@ -45,6 +45,7 @@
     networkPill: document.getElementById('network-status'),
     networkText: document.getElementById('network-status-text'),
     refreshBtn: document.getElementById('refresh-app-btn'),
+    topbarClearBtn: document.getElementById('topbar-clear-btn'),
     logoutBtn: document.getElementById('logout-btn'),
     mainContent: document.getElementById('main-content'),
     aiFab: document.getElementById('ai-fab'),
@@ -500,6 +501,26 @@
         elements.refreshBtn.disabled = true;
         showToast('Actualisation depuis GitHub en cours...');
         performHardSync('');
+      });
+    }
+
+    if (elements.topbarClearBtn) {
+      elements.topbarClearBtn.addEventListener('click', function () {
+        if (state.activeModuleId === 'prescriptions' && pages.clearPrescriptionsForm) {
+          pages.clearPrescriptionsForm();
+          renderMainView();
+          showToast('Tous les champs de la feuille Prescriptions ont été vidés.');
+        } else {
+          state.searchQuery = '';
+          if (elements.searchInput) {
+            elements.searchInput.value = '';
+          }
+          if (elements.searchClearBtn) {
+            elements.searchClearBtn.classList.remove('is-visible');
+          }
+          renderMainView();
+          showToast('Champs et filtres réinitialisés.');
+        }
       });
     }
 
