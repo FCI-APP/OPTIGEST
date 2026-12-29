@@ -259,6 +259,12 @@
                 escapeHtml(p.id) +
                 '">Encaisser</button>'
               : '') +
+            '<button type="button" class="btn btn--primary btn--sm" data-pay-wa="' +
+            escapeHtml(p.id) +
+            '">WhatsApp</button>' +
+            '<button type="button" class="btn btn--secondary btn--sm" data-pay-sms="' +
+            escapeHtml(p.id) +
+            '">SMS</button>' +
             '<button type="button" class="btn btn--secondary btn--sm" data-pay-edit="' +
             escapeHtml(p.id) +
             '">Modifier</button>' +
@@ -389,6 +395,50 @@
         '</div>'
       : '';
 
+    var paymentAlertsHtml =
+      dueList.length > 0
+        ? '<section class="alerts-box" aria-label="Alertes échéances et impayés">' +
+          '<div class="alerts-box__header">' +
+          '<h2 class="alerts-box__title">Alertes Paiements &amp; Échéances (' +
+          dueList.length +
+          ' facture(s) à relancer)</h2>' +
+          '</div>' +
+          '<div class="alerts-box__list">' +
+          dueList
+            .slice(0, 5)
+            .map(function (p) {
+              return (
+                '<div class="alerts-box__item">' +
+                '<div><strong>' +
+                escapeHtml(p.invoice_ref) +
+                ' — ' +
+                escapeHtml(p.client_name) +
+                '</strong> · Montant : <strong>' +
+                escapeHtml(data.formatMad(p.amount_mad)) +
+                '</strong> · Mode : ' +
+                escapeHtml(p.payment_method || 'Espèces') +
+                ' · <span class="status-badge ' +
+                getStatusClass(p.status) +
+                '">' +
+                escapeHtml(p.status) +
+                '</span>' +
+                '</div>' +
+                '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn btn--primary btn--sm" data-pay-wa="' +
+                escapeHtml(p.id) +
+                '">WhatsApp</button>' +
+                '<button type="button" class="btn btn--secondary btn--sm" data-pay-sms="' +
+                escapeHtml(p.id) +
+                '">SMS</button>' +
+                '</div>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>' +
+          '</section>'
+        : '';
+
     container.innerHTML =
       '<section aria-labelledby="payments-heading">' +
       '<div class="page-header">' +
@@ -404,6 +454,14 @@
       '<button type="button" class="btn btn--primary" id="btn-new-payment">+ Nouveau paiement</button>' +
       '</div>' +
       '</div>' +
+      (window.OPTIGEST_AI_BANNER
+        ? window.OPTIGEST_AI_BANNER.renderHtml({
+            sheetId: 'payments',
+            sheetLabel: 'Paiements et factures',
+            storeId: state.storeId
+          })
+        : '') +
+      paymentAlertsHtml +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs paiements">' +
       '<article class="kpi-card kpi-card--success">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Total encaissé</span></div>' +
@@ -612,6 +670,86 @@
           }
         });
       }
+    }
+
+    function sendPaymentComm(id, channel) {
+      var pay = storePayments.find(function (x) {
+        return x.id === id;
+      });
+      if (!pay || !window.OPTIGEST_COMM) return;
+      var amt = Math.round(Number(pay.amount_mad || 0));
+      var msg =
+        pay.status === 'Encaissé'
+          ? 'Bonjour ' + pay.client_name + ', votre règlement de ' + amt + ' MAD (' + pay.invoice_ref + ') est bien enregistré. Merci !'
+          : 'Bonjour ' +
+            pay.client_name +
+            ', rappel courtois concernant la facture ' +
+            pay.invoice_ref +
+            ' (' +
+            pay.status +
+            ') d’un montant de ' +
+            amt +
+            ' MAD (mode : ' +
+            (pay.payment_method || 'Espèces') +
+            '). Merci de régulariser dès que possible.';
+      var payload = {
+        storeId: pay.store_id || state.storeId,
+        tenantId: state.tenantId,
+        clientId: pay.client_id || '',
+        clientName: pay.client_name || 'Client',
+        visitDate: pay.visit_date || pay.paid_at || '',
+        orderRef: pay.invoice_ref || pay.order_ref || 'FAC',
+        reminderType: pay.status === 'Encaissé' ? 'Confirmation paiement' : 'Échéance / Solde dû',
+        dueMad: pay.status === 'Encaissé' ? 0 : amt,
+        message: msg,
+        onNotify: function (m) {
+          if (handlers && handlers.onNotify) handlers.onNotify(m);
+        }
+      };
+      if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
+      else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    container.querySelectorAll('[data-pay-wa]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendPaymentComm(btn.getAttribute('data-pay-wa'), 'wa');
+      });
+    });
+
+    container.querySelectorAll('[data-pay-sms]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendPaymentComm(btn.getAttribute('data-pay-sms'), 'sms');
+      });
+    });
+
+    if (window.OPTIGEST_AI_BANNER) {
+      window.OPTIGEST_AI_BANNER.bindEvents(container, {
+        sheetId: 'payments',
+        sheetLabel: 'Paiements et factures',
+        storeId: state.storeId,
+        tenantId: state.tenantId,
+        onRerender: function () {
+          renderPaymentsPage(container, state, handlers);
+        },
+        onNotify: function (msg) {
+          if (handlers && handlers.onNotify) handlers.onNotify(msg);
+        },
+        getDefaultTarget: function () {
+          var first = dueList[0] || storePayments[0] || {};
+          return {
+            clientId: first.client_id || '',
+            clientName: first.client_name || 'Client',
+            orderRef: first.invoice_ref || 'FAC'
+          };
+        },
+        getContextSummary: function () {
+          return JSON.stringify(
+            storePayments.slice(0, 20).map(function (p) {
+              return { invoice_ref: p.invoice_ref, client: p.client_name, amount_mad: p.amount_mad, method: p.payment_method, status: p.status, paid_at: p.paid_at };
+            })
+          );
+        }
+      });
     }
   }
 

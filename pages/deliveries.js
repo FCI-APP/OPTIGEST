@@ -197,6 +197,12 @@
                 escapeHtml(d.id) +
                 '">Marquer Livrée</button>'
               : '') +
+            '<button type="button" class="btn btn--primary btn--sm" data-del-wa="' +
+            escapeHtml(d.id) +
+            '">WhatsApp</button>' +
+            '<button type="button" class="btn btn--secondary btn--sm" data-del-sms="' +
+            escapeHtml(d.id) +
+            '">SMS</button>' +
             '<button type="button" class="btn btn--secondary btn--sm" data-del-edit="' +
             escapeHtml(d.id) +
             '">Modifier</button>' +
@@ -330,6 +336,49 @@
         '</div>'
       : '';
 
+    var todayStr = todayYmd();
+    var alertDeliveries = storeDeliveries.filter(function (d) {
+      return d.status === 'Prête' && Boolean(d.quality_checked) && (!d.scheduled_date || d.scheduled_date <= todayStr);
+    });
+
+    var deliveryAlertsHtml =
+      alertDeliveries.length > 0
+        ? '<section class="alerts-box" aria-label="Alertes livraisons prêtes">' +
+          '<div class="alerts-box__header">' +
+          '<h2 class="alerts-box__title">Alertes Livraisons (' +
+          alertDeliveries.length +
+          ' équipement(s) prêt(s) à remettre)</h2>' +
+          '</div>' +
+          '<div class="alerts-box__list">' +
+          alertDeliveries
+            .slice(0, 5)
+            .map(function (d) {
+              return (
+                '<div class="alerts-box__item">' +
+                '<div><strong>' +
+                escapeHtml(d.order_ref) +
+                ' — ' +
+                escapeHtml(d.client_name) +
+                '</strong> · Prévue : ' +
+                escapeHtml(formatDateFr(d.scheduled_date)) +
+                ' · <span class="status-badge status-badge--livree">Contrôle OK</span>' +
+                '</div>' +
+                '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn btn--primary btn--sm" data-del-wa="' +
+                escapeHtml(d.id) +
+                '">WhatsApp</button>' +
+                '<button type="button" class="btn btn--secondary btn--sm" data-del-sms="' +
+                escapeHtml(d.id) +
+                '">SMS</button>' +
+                '</div>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>' +
+          '</section>'
+        : '';
+
     container.innerHTML =
       '<section aria-labelledby="deliveries-heading">' +
       '<div class="page-header">' +
@@ -345,6 +394,14 @@
       '<button type="button" class="btn btn--primary" id="btn-new-delivery">+ Planifier une livraison</button>' +
       '</div>' +
       '</div>' +
+      (window.OPTIGEST_AI_BANNER
+        ? window.OPTIGEST_AI_BANNER.renderHtml({
+            sheetId: 'deliveries',
+            sheetLabel: 'Livraisons',
+            storeId: state.storeId
+          })
+        : '') +
+      deliveryAlertsHtml +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs livraisons">' +
       '<article class="kpi-card kpi-card--warning">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Planifiées</span></div>' +
@@ -565,6 +622,76 @@
           }
         });
       }
+    }
+
+    function sendDeliveryComm(id, channel) {
+      var del = storeDeliveries.find(function (x) {
+        return x.id === id;
+      });
+      if (!del || !window.OPTIGEST_COMM) return;
+      var msg =
+        'Bonjour ' +
+        del.client_name +
+        ', votre équipement est prêt au magasin (' +
+        del.order_ref +
+        '). Vous pouvez passer le retirer quand vous le souhaitez.';
+      var payload = {
+        storeId: del.store_id || state.storeId,
+        tenantId: state.tenantId,
+        clientId: del.client_id || '',
+        clientName: del.client_name || 'Client',
+        visitDate: del.visit_date || del.scheduled_date || '',
+        orderRef: del.order_ref || 'LIV',
+        reminderType: 'Livraison prête',
+        message: msg,
+        onNotify: function (m) {
+          if (handlers && handlers.onNotify) handlers.onNotify(m);
+        }
+      };
+      if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
+      else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    container.querySelectorAll('[data-del-wa]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendDeliveryComm(btn.getAttribute('data-del-wa'), 'wa');
+      });
+    });
+
+    container.querySelectorAll('[data-del-sms]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendDeliveryComm(btn.getAttribute('data-del-sms'), 'sms');
+      });
+    });
+
+    if (window.OPTIGEST_AI_BANNER) {
+      window.OPTIGEST_AI_BANNER.bindEvents(container, {
+        sheetId: 'deliveries',
+        sheetLabel: 'Livraisons',
+        storeId: state.storeId,
+        tenantId: state.tenantId,
+        onRerender: function () {
+          renderDeliveriesPage(container, state, handlers);
+        },
+        onNotify: function (msg) {
+          if (handlers && handlers.onNotify) handlers.onNotify(msg);
+        },
+        getDefaultTarget: function () {
+          var first = alertDeliveries[0] || storeDeliveries[0] || {};
+          return {
+            clientId: first.client_id || '',
+            clientName: first.client_name || 'Client',
+            orderRef: first.order_ref || 'LIV'
+          };
+        },
+        getContextSummary: function () {
+          return JSON.stringify(
+            storeDeliveries.slice(0, 20).map(function (d) {
+              return { order_ref: d.order_ref, client: d.client_name, status: d.status, scheduled_date: d.scheduled_date, quality_checked: d.quality_checked };
+            })
+          );
+        }
+      });
     }
   }
 

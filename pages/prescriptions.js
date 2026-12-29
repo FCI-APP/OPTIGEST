@@ -139,6 +139,105 @@
     'Monture fournie par le client (Usagée / À vérifier)'
   ];
 
+  var COLOR_GROUPS = [
+    {
+      label: '1. Couleurs classiques / unies',
+      items: [
+        { name: 'Noir', css: '#111827' },
+        { name: 'Noir mat', css: '#374151' },
+        { name: 'Blanc', css: '#F9FAFB' },
+        { name: 'Gris', css: '#9CA3AF' },
+        { name: 'Gris anthracite', css: '#4B5563' },
+        { name: 'Bleu marine', css: '#1E3A8A' },
+        { name: 'Bleu roi', css: '#2563EB' },
+        { name: 'Bleu ciel', css: '#38BDF8' },
+        { name: 'Rouge', css: '#DC2626' },
+        { name: 'Bordeaux', css: '#7F1D1D' },
+        { name: 'Vert émeraude', css: '#059669' },
+        { name: 'Vert kaki', css: '#4D7C0F' },
+        { name: 'Rose', css: '#EC4899' },
+        { name: 'Violet', css: '#7C3AED' },
+        { name: 'Marron', css: '#78350F' },
+        { name: 'Beige', css: '#E7D8C9' },
+        { name: 'Doré', css: 'linear-gradient(135deg,#D4AF37,#FDE68A)' },
+        { name: 'Argenté', css: 'linear-gradient(135deg,#9CA3AF,#F3F4F6)' },
+        { name: 'Cuivre / Bronze', css: 'linear-gradient(135deg,#92400E,#D97706)' },
+        { name: 'Champagne', css: '#F3E5AB' },
+        { name: 'Transparent / Cristal', css: 'linear-gradient(135deg,#E2E8F0,#FFFFFF)' }
+      ]
+    },
+    {
+      label: '2. Effets & matières optiques',
+      items: [
+        { name: 'Écaille (Tortoise) foncée', css: 'linear-gradient(135deg,#3B1D0A,#78350F,#1F1209)' },
+        { name: 'Écaille claire / miel', css: 'linear-gradient(135deg,#92400E,#F59E0B,#78350F)' },
+        { name: 'Havane', css: 'linear-gradient(135deg,#5C2D16,#9A4D23)' },
+        { name: 'Bois naturel', css: 'linear-gradient(135deg,#854D0E,#CA8A04)' },
+        { name: 'Nacre', css: 'linear-gradient(135deg,#F8FAFC,#FCE7F3,#E0F2FE)' }
+      ]
+    },
+    {
+      label: '3. Dégradés montures',
+      items: [
+        { name: 'Dégradé Noir → Transparent', css: 'linear-gradient(180deg,#111827 25%,#F8FAFC 100%)' },
+        { name: 'Dégradé Écaille → Miel', css: 'linear-gradient(180deg,#451A03 25%,#F59E0B 100%)' },
+        { name: 'Dégradé Bleu marine → Ciel', css: 'linear-gradient(180deg,#1E3A8A 25%,#7DD3FC 100%)' },
+        { name: 'Dégradé Bordeaux → Rose', css: 'linear-gradient(180deg,#7F1D1D 25%,#F9A8D4 100%)' },
+        { name: 'Dégradé Brun → Beige', css: 'linear-gradient(180deg,#78350F 25%,#F5E6D3 100%)' },
+        { name: 'Dégradé Gris → Cristal', css: 'linear-gradient(180deg,#4B5563 25%,#F1F5F9 100%)' }
+      ]
+    },
+    {
+      label: '4. Teintes & dégradés verres solaires',
+      items: [
+        { name: 'Gris uni', css: '#6B7280' },
+        { name: 'Vert G15', css: '#365314' },
+        { name: 'Brun uni', css: '#713F12' },
+        { name: 'Dégradé Gris', css: 'linear-gradient(180deg,#4B5563 20%,#E5E7EB 100%)' },
+        { name: 'Dégradé Brun', css: 'linear-gradient(180deg,#713F12 20%,#FDE68A 100%)' },
+        { name: 'Dégradé Bleu', css: 'linear-gradient(180deg,#1D4ED8 20%,#BAE6FD 100%)' },
+        { name: 'Dégradé Rose', css: 'linear-gradient(180deg,#BE185D 20%,#FBCFE8 100%)' },
+        { name: 'Dégradé Violet', css: 'linear-gradient(180deg,#6D28D9 20%,#DDD6FE 100%)' },
+        { name: 'Miroir Bleu', css: 'linear-gradient(135deg,#0284C7,#38BDF8,#0369A1)' },
+        { name: 'Miroir Argent', css: 'linear-gradient(135deg,#94A3B8,#F8FAFC,#64748B)' },
+        { name: 'Miroir Or', css: 'linear-gradient(135deg,#B45309,#FDE047,#CA8A04)' }
+      ]
+    }
+  ];
+
+  function findColorEntry(val) {
+    var v = String(val || '').trim();
+    for (var i = 0; i < COLOR_GROUPS.length; i++) {
+      var items = COLOR_GROUPS[i].items;
+      for (var j = 0; j < items.length; j++) {
+        if (items[j].name === v) return items[j];
+      }
+    }
+    return null;
+  }
+
+  function getColorSwatchCss(val) {
+    var entry = findColorEntry(val);
+    return entry ? entry.css : '#E2E8F0';
+  }
+
+  function buildColorSelectOptions(selectedVal) {
+    var v = String(selectedVal || '').trim();
+    var isPreset = Boolean(findColorEntry(v));
+    var html = '<option value="">-- Sélectionner une couleur --</option>';
+    COLOR_GROUPS.forEach(function (grp) {
+      html += '<optgroup label="' + escapeHtml(grp.label) + '">';
+      grp.items.forEach(function (item) {
+        var sel = item.name === v ? ' selected' : '';
+        html += '<option value="' + escapeHtml(item.name) + '"' + sel + '>' + escapeHtml(item.name) + '</option>';
+      });
+      html += '</optgroup>';
+    });
+    var otherSel = v && !isPreset ? ' selected' : '';
+    html += '<option value="Autre"' + otherSel + '>Autre / Personnalisée</option>';
+    return html;
+  }
+
   var FRAME_CATEGORY_OPTIONS = [
     'Classiques',
     'Luxe et couture',
@@ -737,6 +836,13 @@
       '.</p>' +
       '</div>' +
       '</div>' +
+      (window.OPTIGEST_AI_BANNER
+        ? window.OPTIGEST_AI_BANNER.renderHtml({
+            sheetId: 'prescriptions',
+            sheetLabel: 'Prescriptions',
+            storeId: state.storeId
+          })
+        : '') +
       feedbackHtml +
       /* ===== DEUX ZONES D'ACTION EN HAUT ===== */
       '<section class="prs-top-zones" aria-label="Zones d’action Prescriptions">' +
@@ -1001,9 +1107,21 @@
       '" placeholder="Ex. RB5154"></div>' +
       '</div>' +
       '<div class="prs-grid prs-grid--3">' +
-      '<div class="prs-field"><label for="prs-frame-color">Code couleur</label><input type="text" id="prs-frame-color" data-prs-field="frame_color_code" value="' +
-      escapeHtml(f.frame_color_code) +
-      '" placeholder="Ex. 2000 Noir"></div>' +
+      '<div class="prs-field"><label for="prs-frame-color-select">Couleur (monture / verres)</label>' +
+      '<div class="color-swatch-row">' +
+      '<span class="color-swatch-dot" id="prs-frame-color-swatch" style="background:' +
+      escapeHtml(getColorSwatchCss(f.frame_color_code)) +
+      ';" aria-hidden="true"></span>' +
+      '<select id="prs-frame-color-select" style="flex:1;">' +
+      buildColorSelectOptions(f.frame_color_code) +
+      '</select>' +
+      '</div>' +
+      '<input type="text" id="prs-frame-color-custom" placeholder="Préciser la couleur personnalisée..." value="' +
+      escapeHtml(f.frame_color_code && !findColorEntry(f.frame_color_code) ? f.frame_color_code : '') +
+      '"' +
+      (f.frame_color_code && !findColorEntry(f.frame_color_code) ? '' : ' hidden') +
+      ' style="margin-top:6px;">' +
+      '</div>' +
       '<div class="prs-field"><label for="prs-frame-material">Matière</label><select id="prs-frame-material" data-prs-field="frame_material">' +
       buildOptionsHtml(FRAME_MATERIAL_OPTIONS, f.frame_material, '-- Sélectionner --') +
       '</select></div>' +
@@ -1668,6 +1786,81 @@
         localState.form = createEmptyForm(false);
         setFeedback('success', 'La fiche de prescription a été supprimée de la base de données et la feuille a été vidée.');
         renderPrescriptionsPage(container, state, handlers);
+      });
+    }
+
+    var colorSel = document.getElementById('prs-frame-color-select');
+    var colorCustom = document.getElementById('prs-frame-color-custom');
+    var colorSwatch = document.getElementById('prs-frame-color-swatch');
+    if (colorSel) {
+      colorSel.addEventListener('change', function () {
+        if (colorSel.value === 'Autre') {
+          if (colorCustom) {
+            colorCustom.hidden = false;
+            colorCustom.focus();
+            localState.form.frame_color_code = colorCustom.value;
+          }
+          if (colorSwatch) colorSwatch.style.background = '#E2E8F0';
+        } else {
+          if (colorCustom) colorCustom.hidden = true;
+          localState.form.frame_color_code = colorSel.value;
+          if (colorSwatch) colorSwatch.style.background = getColorSwatchCss(colorSel.value);
+        }
+      });
+    }
+    if (colorCustom) {
+      colorCustom.addEventListener('input', function () {
+        localState.form.frame_color_code = colorCustom.value;
+      });
+    }
+
+    if (window.OPTIGEST_AI_BANNER) {
+      window.OPTIGEST_AI_BANNER.bindEvents(container, {
+        sheetId: 'prescriptions',
+        sheetLabel: 'Prescriptions',
+        storeId: state.storeId,
+        tenantId: state.tenantId,
+        onRerender: function () {
+          renderPrescriptionsPage(container, state, handlers);
+        },
+        onNotify: function (msg) {
+          if (handlers && handlers.onNotify) handlers.onNotify(msg);
+        },
+        getDefaultTarget: function () {
+          var fCur = localState.form || {};
+          return {
+            clientId: '',
+            clientName: ((fCur.first_name || '') + ' ' + (fCur.last_name || '')).trim() || 'Client',
+            phone: fCur.phone || '',
+            orderRef: 'PRS'
+          };
+        },
+        getContextSummary: function () {
+          var fCur = localState.form || {};
+          return JSON.stringify({
+            client: ((fCur.first_name || '') + ' ' + (fCur.last_name || '')).trim(),
+            phone: fCur.phone,
+            insurance: fCur.insurance,
+            activities: fCur.activities,
+            od: { sph: fCur.od_sphere, cyl: fCur.od_cylinder, axe: fCur.od_axis, add: fCur.od_addition },
+            og: { sph: fCur.og_sphere, cyl: fCur.og_cylinder, axe: fCur.og_axis, add: fCur.og_addition },
+            lens: { type: fCur.lens_type, material: fCur.lens_material, brand: fCur.lens_brand, range: fCur.lens_range, treatments: fCur.lens_treatments },
+            frame: { brand: fCur.frame_brand, color: fCur.frame_color_code, material: fCur.frame_material, mount: fCur.frame_mount_type }
+          });
+        },
+        onApplyPrefill: function (pf) {
+          if (!pf) return;
+          ['last_name', 'first_name', 'phone', 'email', 'address', 'insurance', 'od_sphere', 'od_cylinder', 'od_axis', 'od_addition', 'og_sphere', 'og_cylinder', 'og_axis', 'og_addition'].forEach(function (k) {
+            if (pf[k] != null && String(pf[k]).trim() !== '') {
+              localState.form[k] = String(pf[k]).trim();
+            }
+          });
+          if (Array.isArray(pf.activities) && pf.activities.length > 0) {
+            localState.form.activities = pf.activities;
+          }
+          setFeedback('success', 'Aperçu appliqué à la fiche Prescriptions. Vérifiez les champs avant d’archiver.');
+          renderPrescriptionsPage(container, state, handlers);
+        }
       });
     }
   }

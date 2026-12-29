@@ -1,0 +1,631 @@
+/* ==========================================================================
+   OPTIGEST v3.0 — Bandeau unifié « Agent Opticien IA » (façon FCI / GA)
+   Intégré en haut de chaque feuille métier :
+   Prescriptions, Commandes, Produits et stock, Livraisons, Paiements et factures.
+   - Modèle configurable (défaut gemini-3.5-flash-lite)
+   - Sélecteur de ton (Standard, SMS, WhatsApp, Impayé, Arabe/Darija)
+   - Dictée vocale native (fr-FR / ar-MA)
+   - Cloisonnement strict par magasin (storeId)
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg';
+  var DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';
+  var SETTINGS_SESSION_KEY = 'optigest_ai_settings_session_v1';
+  var SETTINGS_LOCAL_KEY = 'optigest_ai_settings_local_v1';
+
+  var TONES = [
+    'Professionnel & standard',
+    'Court & direct (SMS)',
+    'Chaleureux & commercial (WhatsApp)',
+    'Relance ferme mais courtoise (Impayé)',
+    'Arabe / Darija'
+  ];
+
+  var bannerStates = {};
+
+  function getSheetState(sheetId) {
+    if (!bannerStates[sheetId]) {
+      bannerStates[sheetId] = {
+        collapsed: false,
+        tone: TONES[0],
+        micLang: 'fr-FR',
+        isListening: false,
+        recognition: null,
+        micNotice: '',
+        promptText: '',
+        budgetMad: '',
+        isLoading: false,
+        errorText: '',
+        lastAction: null,
+        replyText: '',
+        prefillPreview: null,
+        targetClientName: '',
+        targetPhone: '',
+        targetOrderRef: ''
+      };
+    }
+    return bannerStates[sheetId];
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function loadSettings() {
+    var base = { modelId: DEFAULT_MODEL_ID, apiKey: '' };
+    try {
+      var localRaw = window.localStorage.getItem(SETTINGS_LOCAL_KEY);
+      if (localRaw) {
+        var pl = JSON.parse(localRaw);
+        if (pl) {
+          base.modelId = pl.modelId || DEFAULT_MODEL_ID;
+          if (pl.rememberLocal && pl.apiKey) base.apiKey = pl.apiKey;
+        }
+      }
+    } catch (_e) {
+      // ignore
+    }
+    try {
+      var sessRaw = window.sessionStorage.getItem(SETTINGS_SESSION_KEY);
+      if (sessRaw) {
+        var ps = JSON.parse(sessRaw);
+        if (ps) {
+          base.modelId = ps.modelId || base.modelId;
+          if (ps.apiKey) base.apiKey = ps.apiKey;
+        }
+      }
+    } catch (_e2) {
+      // ignore
+    }
+    return base;
+  }
+
+  function renderMarkdownSimple(md) {
+    var escaped = escapeHtml(md || '');
+    return escaped
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\n/g, '<br>');
+  }
+
+  function callGemini(systemText, userText, settings) {
+    var modelId = encodeURIComponent(settings.modelId || DEFAULT_MODEL_ID);
+    var apiKey = encodeURIComponent(settings.apiKey);
+    var url =
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+      modelId +
+      ':generateContent?key=' +
+      apiKey;
+
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timeoutId = controller
+      ? window.setTimeout(function () {
+          controller.abort();
+        }, 25000)
+      : null;
+
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents: [{ role: 'user', parts: [{ text: userText }] }],
+        generationConfig: { temperature: 0.35, maxOutputTokens: 1000 }
+      }),
+      signal: controller ? controller.signal : undefined
+    })
+      .then(function (res) {
+        if (timeoutId) window.clearTimeout(timeoutId);
+        return res.json().then(function (json) {
+          if (!res.ok) {
+            var msg = (json && json.error && json.error.message) || 'Erreur HTTP ' + res.status;
+            if (res.status === 401 || res.status === 403) {
+              throw new Error('Clé API Gemini invalide ou non autorisée.');
+            }
+            if (res.status === 404) {
+              throw new Error('Modèle « ' + settings.modelId + ' » introuvable (Paramètres IA).');
+            }
+            if (res.status === 429) {
+              throw new Error('Quota Gemini atteint temporairement. Réessayez dans un instant.');
+            }
+            throw new Error(msg);
+          }
+          var cand = json && json.candidates && json.candidates[0];
+          var parts = cand && cand.content && cand.content.parts;
+          var txt = parts ? parts.map(function (p) { return p.text || ''; }).join('\n') : '';
+          if (!txt) throw new Error('Réponse vide reçue de Gemini.');
+          return txt;
+        });
+      })
+      .catch(function (err) {
+        if (timeoutId) window.clearTimeout(timeoutId);
+        if (err && err.name === 'AbortError') {
+          throw new Error('Délai dépassé (25s). Vérifiez votre connexion.');
+        }
+        if (err instanceof TypeError) {
+          throw new Error('Coupure réseau ou accès Gemini bloqué.');
+        }
+        throw err;
+      });
+  }
+
+  function renderHtml(opts) {
+    var st = getSheetState(opts.sheetId);
+    var settings = loadSettings();
+    var hasKey = Boolean(settings.apiKey && settings.apiKey.trim());
+    var isPrs = opts.sheetId === 'prescriptions';
+
+    var toneOptions = TONES.map(function (t) {
+      return (
+        '<option value="' +
+        escapeHtml(t) +
+        '"' +
+        (st.tone === t ? ' selected' : '') +
+        '>' +
+        escapeHtml(t) +
+        '</option>'
+      );
+    }).join('');
+
+    var previewHtml = '';
+    if (isPrs && st.prefillPreview) {
+      var pf = st.prefillPreview;
+      var items = [
+        ['Nom', pf.last_name],
+        ['Prénom', pf.first_name],
+        ['Téléphone', pf.phone],
+        ['E-mail', pf.email],
+        ['Adresse', pf.address],
+        ['Mutuelle', pf.insurance],
+        ['Activités', Array.isArray(pf.activities) ? pf.activities.join(', ') : pf.activities],
+        ['OD', [pf.od_sphere, pf.od_cylinder, pf.od_axis, pf.od_addition].filter(Boolean).join(' / ')],
+        ['OG', [pf.og_sphere, pf.og_cylinder, pf.og_axis, pf.og_addition].filter(Boolean).join(' / ')]
+      ].filter(function (row) {
+        return row[1];
+      });
+
+      previewHtml =
+        '<div class="ai-banner__preview">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+        '<strong>Aperçu structuré détecté (validation requise)</strong>' +
+        '<button type="button" class="btn btn--primary btn--sm" data-aib-apply-prefill="' +
+        escapeHtml(opts.sheetId) +
+        '">Appliquer à la fiche Prescriptions</button>' +
+        '</div>' +
+        '<div class="prs-grid prs-grid--3" style="font-size:12.5px;gap:8px;">' +
+        items
+          .map(function (row) {
+            return '<div><span class="shell-card__meta-label">' + escapeHtml(row[0]) + '</span><strong>' + escapeHtml(row[1]) + '</strong></div>';
+          })
+          .join('') +
+        '</div>' +
+        '</div>';
+    }
+
+    var replyHtml = st.replyText
+      ? '<div class="ai-banner__reply">' +
+        '<div style="font-size:13px;line-height:1.45;">' +
+        renderMarkdownSimple(st.replyText) +
+        '</div>' +
+        '<div class="ai-hub-msg-actions" style="margin-top:8px;">' +
+        '<button type="button" class="btn btn--secondary btn--sm" data-aib-copy="' +
+        escapeHtml(opts.sheetId) +
+        '">Copier</button>' +
+        '<button type="button" class="btn btn--primary btn--sm" data-aib-wa="' +
+        escapeHtml(opts.sheetId) +
+        '">WhatsApp</button>' +
+        '<button type="button" class="btn btn--secondary btn--sm" data-aib-sms="' +
+        escapeHtml(opts.sheetId) +
+        '">SMS</button>' +
+        '</div>' +
+        '</div>'
+      : '';
+
+    var errorHtml = st.errorText
+      ? '<div class="prs-feedback prs-feedback--error" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+        '<span>' +
+        escapeHtml(st.errorText) +
+        '</span>' +
+        '<div style="display:flex;gap:6px;">' +
+        (st.lastAction
+          ? '<button type="button" class="btn btn--primary btn--sm" data-aib-retry="' +
+            escapeHtml(opts.sheetId) +
+            '">Réessayer</button>'
+          : '') +
+        '<button type="button" class="btn btn--secondary btn--sm" data-aib-open-settings="' +
+        escapeHtml(opts.sheetId) +
+        '">Paramètres IA</button>' +
+        '</div>' +
+        '</div>'
+      : '';
+
+    return (
+      '<section class="ai-banner" id="ai-banner-' +
+      escapeHtml(opts.sheetId) +
+      '" aria-label="Agent Opticien IA — ' +
+      escapeHtml(opts.sheetLabel) +
+      '">' +
+      '<div class="ai-banner__top">' +
+      '<div class="ai-banner__title-wrap">' +
+      '<img src="' +
+      AVATAR_SRC +
+      '" alt="Agent Opticien IA" class="ai-hub-avatar-sm">' +
+      '<div>' +
+      '<div class="ai-banner__title">Agent Opticien IA — ' +
+      escapeHtml(opts.sheetLabel) +
+      '</div>' +
+      '<div class="ai-banner__meta">' +
+      '<span class="status-badge status-badge--prete">' +
+      escapeHtml(settings.modelId) +
+      '</span>' +
+      '<span class="status-badge ' +
+      (hasKey ? 'status-badge--livree' : 'status-badge--atelier') +
+      '">' +
+      (hasKey ? 'Clé prête' : 'Clé API requise') +
+      '</span>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="ai-banner__controls">' +
+      '<select class="clients-toolbar__search ai-banner__tone" aria-label="Nature de rédaction" data-aib-tone="' +
+      escapeHtml(opts.sheetId) +
+      '">' +
+      toneOptions +
+      '</select>' +
+      '<button type="button" class="btn btn--primary btn--sm" data-aib-analyze="' +
+      escapeHtml(opts.sheetId) +
+      '"' +
+      (st.isLoading ? ' disabled' : '') +
+      '>Analyser la feuille</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" data-aib-draft="' +
+      escapeHtml(opts.sheetId) +
+      '"' +
+      (st.isLoading ? ' disabled' : '') +
+      '>Rédiger un message</button>' +
+      '<select class="clients-toolbar__search" style="width:auto;" aria-label="Langue dictée" data-aib-lang="' +
+      escapeHtml(opts.sheetId) +
+      '">' +
+      '<option value="fr-FR"' +
+      (st.micLang === 'fr-FR' ? ' selected' : '') +
+      '>FR</option>' +
+      '<option value="ar-MA"' +
+      (st.micLang === 'ar-MA' ? ' selected' : '') +
+      '>AR</option>' +
+      '</select>' +
+      '<button type="button" class="btn btn--secondary btn--sm ai-hub-mic-btn' +
+      (st.isListening ? ' is-listening' : '') +
+      '" data-aib-mic="' +
+      escapeHtml(opts.sheetId) +
+      '">' +
+      (st.isListening ? 'Stop micro' : 'Dicter (Micro)') +
+      '</button>' +
+      '<button type="button" class="btn btn--ghost btn--sm" data-aib-toggle="' +
+      escapeHtml(opts.sheetId) +
+      '">' +
+      (st.collapsed ? 'Agrandir' : 'Réduire') +
+      '</button>' +
+      '</div>' +
+      '</div>' +
+      (st.collapsed
+        ? ''
+        : '<div class="ai-banner__body">' +
+          '<div class="ai-banner__prompt-row">' +
+          '<textarea class="ai-hub-composer__textarea" style="min-height:42px;" rows="2" placeholder="' +
+          escapeHtml(
+            isPrs
+              ? 'Saisissez ou dictez les infos client / ordonnance, ou posez une question...'
+              : 'Instruction personnalisée ou texte dicté pour ' + opts.sheetLabel + '...'
+          ) +
+          '" data-aib-input="' +
+          escapeHtml(opts.sheetId) +
+          '">' +
+          escapeHtml(st.promptText) +
+          '</textarea>' +
+          (isPrs
+            ? '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+              '<button type="button" class="btn btn--secondary btn--sm" data-aib-prefill="' +
+              escapeHtml(opts.sheetId) +
+              '"' +
+              (st.isLoading ? ' disabled' : '') +
+              '>Préremplir la fiche (aperçu)</button>' +
+              '<input type="number" min="0" step="50" class="clients-toolbar__search" style="width:140px;" placeholder="Budget (MAD)" value="' +
+              escapeHtml(st.budgetMad) +
+              '" data-aib-budget="' +
+              escapeHtml(opts.sheetId) +
+              '">' +
+              '<button type="button" class="btn btn--primary btn--sm" data-aib-budget-btn="' +
+              escapeHtml(opts.sheetId) +
+              '"' +
+              (st.isLoading ? ' disabled' : '') +
+              '>Proposer verres &amp; montures</button>' +
+              '</div>'
+            : '') +
+          '</div>' +
+          (st.micNotice
+            ? '<div style="font-size:12px;color:#B91C1C;font-weight:600;margin-top:6px;">' +
+              escapeHtml(st.micNotice) +
+              '</div>'
+            : '') +
+          (st.isLoading
+            ? '<div style="font-size:12.5px;color:var(--color-text-secondary);margin-top:8px;">Analyse Gemini en cours (' +
+              escapeHtml(settings.modelId) +
+              ')...</div>'
+            : '') +
+          errorHtml +
+          previewHtml +
+          replyHtml +
+          '</div>') +
+      '</section>'
+    );
+  }
+
+  function bindEvents(container, opts) {
+    var root = container.querySelector('#ai-banner-' + opts.sheetId);
+    if (!root) return;
+    var st = getSheetState(opts.sheetId);
+
+    var rerender = function () {
+      if (opts.onRerender) opts.onRerender();
+    };
+
+    var toggleBtn = root.querySelector('[data-aib-toggle]');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        st.collapsed = !st.collapsed;
+        rerender();
+      });
+    }
+
+    var toneSel = root.querySelector('[data-aib-tone]');
+    if (toneSel) {
+      toneSel.addEventListener('change', function () {
+        st.tone = toneSel.value;
+      });
+    }
+
+    var langSel = root.querySelector('[data-aib-lang]');
+    if (langSel) {
+      langSel.addEventListener('change', function () {
+        st.micLang = langSel.value;
+      });
+    }
+
+    var inputEl = root.querySelector('[data-aib-input]');
+    if (inputEl) {
+      inputEl.addEventListener('input', function () {
+        st.promptText = inputEl.value;
+      });
+    }
+
+    var budgetEl = root.querySelector('[data-aib-budget]');
+    if (budgetEl) {
+      budgetEl.addEventListener('input', function () {
+        st.budgetMad = budgetEl.value;
+      });
+    }
+
+    function runAction(mode) {
+      var settings = loadSettings();
+      st.lastAction = mode;
+      if (!settings.apiKey || !settings.apiKey.trim()) {
+        st.collapsed = false;
+        st.errorText = 'Clé API Gemini requise. Configurez-la dans « Agent Opticien IA → Paramètres IA ».';
+        rerender();
+        return;
+      }
+
+      var ctxText = opts.getContextSummary ? opts.getContextSummary() : '';
+      var sysPrompt = [
+        'Tu es l’Agent Opticien IA d’OPTIGEST v3.0 pour la feuille « ' + opts.sheetLabel + ' ».',
+        'Magasin actif (store_id) : ' + (opts.storeId || 'MAG-A') + '.',
+        'Nature de rédaction / ton demandé : ' + st.tone + '.',
+        'Règles strictes : aucun diagnostic médical, aucune donnée inventée hors du contexte ci-dessous, devise MAD.',
+        '',
+        '=== DONNÉES RÉELLES DE LA FEUILLE ===',
+        ctxText
+      ].join('\n');
+
+      var userPrompt = '';
+      if (mode === 'analyze') {
+        userPrompt =
+          st.promptText.trim() ||
+          'Analyse les données actuelles de cette feuille et donne les priorités concrètes pour l’opticien.';
+      } else if (mode === 'draft') {
+        userPrompt =
+          st.promptText.trim() ||
+          'Rédige un message prêt à envoyer au client prioritaire selon le ton sélectionné (' + st.tone + ').';
+      } else if (mode === 'budget') {
+        var bVal = st.budgetMad ? st.budgetMad + ' MAD' : 'budget standard';
+        userPrompt =
+          'Pour un budget client exact de ' +
+          bVal +
+          ' et les données disponibles, propose une recommandation précise de verres (indice, géométrie, traitements), monture (marque, forme, matière, couleur) et explication commerciale claire.';
+      } else if (mode === 'prefill') {
+        sysPrompt +=
+          '\nRéponds UNIQUEMENT avec un objet JSON valide (sans texte autour) contenant les clés trouvées parmi : last_name, first_name, phone, email, address, insurance, activities (tableau), od_sphere, od_cylinder, od_axis, od_addition, og_sphere, og_cylinder, og_axis, og_addition. Laisse vide "" si absent.';
+        userPrompt = st.promptText.trim();
+        if (!userPrompt) {
+          st.errorText = 'Saisissez ou dictez d’abord les informations du client dans le champ texte.';
+          rerender();
+          return;
+        }
+      }
+
+      st.collapsed = false;
+      st.isLoading = true;
+      st.errorText = '';
+      rerender();
+
+      callGemini(sysPrompt, userPrompt, settings)
+        .then(function (txt) {
+          st.isLoading = false;
+          if (mode === 'prefill') {
+            try {
+              var cleanJson = txt.replace(/```json|```/gi, '').trim();
+              st.prefillPreview = JSON.parse(cleanJson);
+              st.replyText = '';
+            } catch (_parseErr) {
+              st.prefillPreview = null;
+              st.replyText = txt;
+            }
+          } else {
+            st.replyText = txt;
+          }
+          rerender();
+        })
+        .catch(function (err) {
+          st.isLoading = false;
+          st.errorText = (err && err.message) || 'Erreur Gemini.';
+          rerender();
+        });
+    }
+
+    var analyzeBtn = root.querySelector('[data-aib-analyze]');
+    if (analyzeBtn) analyzeBtn.addEventListener('click', function () { runAction('analyze'); });
+
+    var draftBtn = root.querySelector('[data-aib-draft]');
+    if (draftBtn) draftBtn.addEventListener('click', function () { runAction('draft'); });
+
+    var prefillBtn = root.querySelector('[data-aib-prefill]');
+    if (prefillBtn) prefillBtn.addEventListener('click', function () { runAction('prefill'); });
+
+    var budgetBtn = root.querySelector('[data-aib-budget-btn]');
+    if (budgetBtn) budgetBtn.addEventListener('click', function () { runAction('budget'); });
+
+    var retryBtn = root.querySelector('[data-aib-retry]');
+    if (retryBtn) retryBtn.addEventListener('click', function () { runAction(st.lastAction || 'analyze'); });
+
+    var openSetBtn = root.querySelector('[data-aib-open-settings]');
+    if (openSetBtn) {
+      openSetBtn.addEventListener('click', function () {
+        var navAi = document.getElementById('nav-ai-agent');
+        if (navAi) navAi.click();
+      });
+    }
+
+    var applyBtn = root.querySelector('[data-aib-apply-prefill]');
+    if (applyBtn && st.prefillPreview && opts.onApplyPrefill) {
+      applyBtn.addEventListener('click', function () {
+        opts.onApplyPrefill(st.prefillPreview);
+        st.prefillPreview = null;
+      });
+    }
+
+    var micBtn = root.querySelector('[data-aib-mic]');
+    if (micBtn) {
+      micBtn.addEventListener('click', function () {
+        var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+          st.collapsed = false;
+          st.micNotice = 'Dictée vocale non supportée sur ce navigateur (utilisez Chrome / Edge).';
+          rerender();
+          return;
+        }
+        if (st.isListening && st.recognition) {
+          st.recognition.stop();
+          st.isListening = false;
+          rerender();
+          return;
+        }
+        try {
+          var rec = new SpeechRec();
+          rec.lang = st.micLang || 'fr-FR';
+          rec.interimResults = true;
+          rec.continuous = false;
+          var base = st.promptText ? st.promptText.trim() + ' ' : '';
+
+          rec.onstart = function () {
+            st.collapsed = false;
+            st.isListening = true;
+            st.micNotice = '';
+            rerender();
+          };
+          rec.onresult = function (ev) {
+            var tr = '';
+            for (var i = 0; i < ev.results.length; i++) {
+              tr += ev.results[i][0].transcript;
+            }
+            st.promptText = base + tr;
+            var el = root.querySelector('[data-aib-input]');
+            if (el) el.value = st.promptText;
+          };
+          rec.onerror = function (ev) {
+            st.isListening = false;
+            st.micNotice =
+              ev && ev.error === 'not-allowed'
+                ? 'Microphone refusé. Autorisez l’accès micro dans votre navigateur.'
+                : 'Erreur micro (' + ((ev && ev.error) || 'inconnue') + ').';
+            rerender();
+          };
+          rec.onend = function () {
+            st.isListening = false;
+            rerender();
+          };
+          st.recognition = rec;
+          rec.start();
+        } catch (_err) {
+          st.isListening = false;
+          st.micNotice = 'Impossible de démarrer la dictée vocale.';
+          rerender();
+        }
+      });
+    }
+
+    var copyBtn = root.querySelector('[data-aib-copy]');
+    if (copyBtn && window.OPTIGEST_COMM) {
+      copyBtn.addEventListener('click', function () {
+        window.OPTIGEST_COMM.copyToClipboard(st.replyText, function () {
+          if (opts.onNotify) opts.onNotify('Message IA copié dans le presse-papiers.');
+        });
+      });
+    }
+
+    var waBtn = root.querySelector('[data-aib-wa]');
+    if (waBtn && window.OPTIGEST_COMM) {
+      waBtn.addEventListener('click', function () {
+        var target = opts.getDefaultTarget ? opts.getDefaultTarget() : {};
+        window.OPTIGEST_COMM.sendWhatsApp({
+          storeId: opts.storeId,
+          tenantId: opts.tenantId,
+          clientId: target.clientId || '',
+          clientName: target.clientName || 'Client',
+          phone: target.phone || '',
+          orderRef: target.orderRef || 'IA',
+          reminderType: 'Message Agent IA',
+          message: st.replyText.replace(/\*\*/g, '').trim(),
+          onNotify: opts.onNotify
+        });
+      });
+    }
+
+    var smsBtn = root.querySelector('[data-aib-sms]');
+    if (smsBtn && window.OPTIGEST_COMM) {
+      smsBtn.addEventListener('click', function () {
+        var target = opts.getDefaultTarget ? opts.getDefaultTarget() : {};
+        window.OPTIGEST_COMM.sendSms({
+          storeId: opts.storeId,
+          tenantId: opts.tenantId,
+          clientId: target.clientId || '',
+          clientName: target.clientName || 'Client',
+          phone: target.phone || '',
+          orderRef: target.orderRef || 'IA',
+          reminderType: 'Message Agent IA',
+          message: st.replyText.replace(/\*\*/g, '').trim(),
+          onNotify: opts.onNotify
+        });
+      });
+    }
+  }
+
+  window.OPTIGEST_AI_BANNER = {
+    renderHtml: renderHtml,
+    bindEvents: bindEvents
+  };
+})();

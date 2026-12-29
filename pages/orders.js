@@ -435,6 +435,12 @@
                 escapeHtml(nextStatus) +
                 '</button>'
               : '') +
+            '<button type="button" class="btn btn--primary btn--sm" data-ord-wa="' +
+            escapeHtml(o.id) +
+            '">WhatsApp</button>' +
+            '<button type="button" class="btn btn--secondary btn--sm" data-ord-sms="' +
+            escapeHtml(o.id) +
+            '">SMS</button>' +
             (o.source === 'orders'
               ? '<button type="button" class="btn btn--secondary btn--sm" data-ord-edit="' +
                 escapeHtml(o.id) +
@@ -599,6 +605,52 @@
         '</div>'
       : '';
 
+    var alertOrders = storeOrders.filter(function (o) {
+      return o.status === 'Prête' || o.status === 'Prête en magasin' || o.dueState === 'blocked';
+    });
+
+    var orderAlertsHtml =
+      alertOrders.length > 0
+        ? '<section class="alerts-box" aria-label="Alertes commandes">' +
+          '<div class="alerts-box__header">' +
+          '<h2 class="alerts-box__title">Alertes Commandes (' +
+          alertOrders.length +
+          ' dossier(s) à relancer)</h2>' +
+          '</div>' +
+          '<div class="alerts-box__list">' +
+          alertOrders
+            .slice(0, 5)
+            .map(function (o) {
+              var isReady = o.status === 'Prête' || o.status === 'Prête en magasin';
+              return (
+                '<div class="alerts-box__item">' +
+                '<div><strong>' +
+                escapeHtml(o.ref) +
+                ' — ' +
+                escapeHtml(o.client) +
+                '</strong> · ' +
+                (isReady
+                  ? '<span class="status-badge status-badge--prete">Prête non retirée</span>'
+                  : '<span class="status-badge status-badge--bloquee">Bloqué · Reste ' +
+                    escapeHtml(data.formatMad(o.dueMad)) +
+                    '</span>') +
+                '</div>' +
+                '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn btn--primary btn--sm" data-ord-wa="' +
+                escapeHtml(o.id) +
+                '">WhatsApp</button>' +
+                '<button type="button" class="btn btn--secondary btn--sm" data-ord-sms="' +
+                escapeHtml(o.id) +
+                '">SMS</button>' +
+                '</div>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>' +
+          '</section>'
+        : '';
+
     container.innerHTML =
       '<section aria-labelledby="orders-heading">' +
       '<div class="page-header">' +
@@ -614,6 +666,14 @@
       '<button type="button" class="btn btn--primary" id="btn-new-order">+ Nouvelle commande</button>' +
       '</div>' +
       '</div>' +
+      (window.OPTIGEST_AI_BANNER
+        ? window.OPTIGEST_AI_BANNER.renderHtml({
+            sheetId: 'orders',
+            sheetLabel: 'Commandes',
+            storeId: state.storeId
+          })
+        : '') +
+      orderAlertsHtml +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs commandes">' +
       '<article class="kpi-card kpi-card--primary">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Total commandes</span></div>' +
@@ -879,6 +939,77 @@
           }
         });
       }
+    }
+
+    function sendOrderComm(id, channel) {
+      var ord = storeOrders.find(function (x) {
+        return x.id === id;
+      });
+      if (!ord || !window.OPTIGEST_COMM) return;
+      var msg =
+        ord.status === 'Prête' || ord.status === 'Prête en magasin'
+          ? 'Bonjour ' + ord.client + ', votre commande ' + ord.ref + ' est prête en magasin.' + (ord.dueMad > 0 ? ' Solde restant : ' + Math.round(ord.dueMad) + ' MAD.' : '')
+          : ord.dueState === 'blocked'
+          ? 'Bonjour ' + ord.client + ', votre dossier ' + ord.ref + ' est en attente de règlement (' + Math.round(ord.dueMad) + ' MAD restant).'
+          : 'Bonjour ' + ord.client + ', point sur votre commande ' + ord.ref + ' (' + ord.status + ').';
+      var payload = {
+        storeId: ord.store_id || state.storeId,
+        tenantId: state.tenantId,
+        clientId: ord.client_id,
+        clientName: ord.client,
+        visitDate: ord.date,
+        orderRef: ord.ref,
+        reminderType: ord.dueState === 'blocked' ? 'Échéance / Solde dû' : 'Commande prête',
+        dueMad: ord.dueMad,
+        message: msg,
+        onNotify: function (m) {
+          if (handlers && handlers.onNotify) handlers.onNotify(m);
+        }
+      };
+      if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
+      else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    container.querySelectorAll('[data-ord-wa]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendOrderComm(btn.getAttribute('data-ord-wa'), 'wa');
+      });
+    });
+
+    container.querySelectorAll('[data-ord-sms]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendOrderComm(btn.getAttribute('data-ord-sms'), 'sms');
+      });
+    });
+
+    if (window.OPTIGEST_AI_BANNER) {
+      window.OPTIGEST_AI_BANNER.bindEvents(container, {
+        sheetId: 'orders',
+        sheetLabel: 'Commandes',
+        storeId: state.storeId,
+        tenantId: state.tenantId,
+        onRerender: function () {
+          renderOrdersPage(container, state, handlers);
+        },
+        onNotify: function (msg) {
+          if (handlers && handlers.onNotify) handlers.onNotify(msg);
+        },
+        getDefaultTarget: function () {
+          var first = alertOrders[0] || storeOrders[0] || {};
+          return {
+            clientId: first.client_id || '',
+            clientName: first.client || 'Client',
+            orderRef: first.ref || 'CMD'
+          };
+        },
+        getContextSummary: function () {
+          return JSON.stringify(
+            storeOrders.slice(0, 20).map(function (o) {
+              return { ref: o.ref, client: o.client, status: o.status, totalMad: o.totalMad, dueMad: o.dueMad, dueState: o.dueState };
+            })
+          );
+        }
+      });
     }
   }
 

@@ -333,9 +333,27 @@
             '</td>' +
             '<td>' +
             getStockBadge(qty, threshold) +
+            (qty <= 0
+              ? (function () {
+                  var alt = storeProducts.find(function (other) {
+                    return other.id !== p.id && other.category === p.category && Number(other.stock_qty || 0) > 0;
+                  });
+                  return alt
+                    ? '<span class="data-table__equip">Alternative : ' + escapeHtml(alt.name) + ' (' + alt.stock_qty + ' u.)</span>'
+                    : '<span class="data-table__equip">Aucune alternative en stock</span>';
+                })()
+              : '') +
             '</td>' +
             '<td>' +
             '<div class="table-actions">' +
+            (p.client_name && qty > 0
+              ? '<button type="button" class="btn btn--primary btn--sm" data-inv-wa="' +
+                escapeHtml(p.id) +
+                '">Notifier WA</button>' +
+                '<button type="button" class="btn btn--secondary btn--sm" data-inv-sms="' +
+                escapeHtml(p.id) +
+                '">Notifier SMS</button>'
+              : '') +
             '<button type="button" class="btn btn--secondary btn--sm" data-inv-edit="' +
             escapeHtml(p.id) +
             '">Modifier</button>' +
@@ -483,6 +501,42 @@
         '</div>'
       : '';
 
+    var stockAlertsHtml =
+      lowStockProducts.length > 0
+        ? '<section class="alerts-box" aria-label="Alertes stock bas et ruptures">' +
+          '<div class="alerts-box__header">' +
+          '<h2 class="alerts-box__title">Alertes Stock &amp; Ruptures (' +
+          lowStockProducts.length +
+          ' référence(s) sous seuil)</h2>' +
+          '</div>' +
+          '<div class="alerts-box__list">' +
+          lowStockProducts
+            .slice(0, 5)
+            .map(function (p) {
+              var q = Number(p.stock_qty || 0);
+              var th = Number(p.min_stock_threshold || 3);
+              return (
+                '<div class="alerts-box__item">' +
+                '<div><strong>' +
+                escapeHtml(p.name) +
+                '</strong>' +
+                (p.client_name ? ' · Client : ' + escapeHtml(p.client_name) : '') +
+                ' · Stock : <strong>' +
+                q +
+                '</strong> / Seuil : ' +
+                th +
+                '</div>' +
+                (q <= 0
+                  ? '<span class="status-badge status-badge--rupture">Rupture</span>'
+                  : '<span class="status-badge status-badge--atelier">Stock bas</span>') +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>' +
+          '</section>'
+        : '';
+
     container.innerHTML =
       '<section aria-labelledby="inventory-heading">' +
       '<div class="page-header">' +
@@ -498,6 +552,14 @@
       '<button type="button" class="btn btn--primary" id="btn-new-product">+ Nouveau produit</button>' +
       '</div>' +
       '</div>' +
+      (window.OPTIGEST_AI_BANNER
+        ? window.OPTIGEST_AI_BANNER.renderHtml({
+            sheetId: 'inventory',
+            sheetLabel: 'Produits et stock',
+            storeId: state.storeId
+          })
+        : '') +
+      stockAlertsHtml +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs stock">' +
       '<article class="kpi-card kpi-card--primary">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Références actives</span></div>' +
@@ -774,6 +836,76 @@
           }
         });
       }
+    }
+
+    function sendInventoryComm(id, channel) {
+      var prod = storeProducts.find(function (x) {
+        return x.id === id;
+      });
+      if (!prod || !window.OPTIGEST_COMM) return;
+      var msg =
+        'Bonjour ' +
+        (prod.client_name || 'Client') +
+        ', bonne nouvelle : votre produit demandé (« ' +
+        prod.name +
+        ' ») est disponible en magasin. Vous pouvez passer quand vous le souhaitez.';
+      var payload = {
+        storeId: prod.store_id || state.storeId,
+        tenantId: state.tenantId,
+        clientId: prod.client_id || '',
+        clientName: prod.client_name || 'Client',
+        visitDate: prod.visit_date || '',
+        orderRef: prod.sku || 'STOCK',
+        reminderType: 'Disponibilité produit',
+        message: msg,
+        onNotify: function (m) {
+          if (handlers && handlers.onNotify) handlers.onNotify(m);
+        }
+      };
+      if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
+      else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    container.querySelectorAll('[data-inv-wa]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendInventoryComm(btn.getAttribute('data-inv-wa'), 'wa');
+      });
+    });
+
+    container.querySelectorAll('[data-inv-sms]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        sendInventoryComm(btn.getAttribute('data-inv-sms'), 'sms');
+      });
+    });
+
+    if (window.OPTIGEST_AI_BANNER) {
+      window.OPTIGEST_AI_BANNER.bindEvents(container, {
+        sheetId: 'inventory',
+        sheetLabel: 'Produits et stock',
+        storeId: state.storeId,
+        tenantId: state.tenantId,
+        onRerender: function () {
+          renderInventoryPage(container, state, handlers);
+        },
+        onNotify: function (msg) {
+          if (handlers && handlers.onNotify) handlers.onNotify(msg);
+        },
+        getDefaultTarget: function () {
+          var first = storeProducts.find(function (p) { return p.client_name; }) || {};
+          return {
+            clientId: first.client_id || '',
+            clientName: first.client_name || 'Client',
+            orderRef: first.sku || 'STOCK'
+          };
+        },
+        getContextSummary: function () {
+          return JSON.stringify(
+            storeProducts.slice(0, 20).map(function (p) {
+              return { sku: p.sku, name: p.name, category: p.category, client: p.client_name || '', qty: p.stock_qty, min: p.min_stock_threshold, priceMad: p.unit_price_mad };
+            })
+          );
+        }
+      });
     }
   }
 
