@@ -1043,18 +1043,30 @@
 
             rec.onresult = function (event) {
               var interim = '';
+              function appendSpoken(base, segText) {
+                var formatted = String(segText || '')
+                  .replace(/\s*\b(à|a)\s+la\s+ligne\b\s*/gi, '\n')
+                  .replace(/\s*\bnouvelle\s+ligne\b\s*/gi, '\n')
+                  .replace(/[ \t]+\n/g, '\n')
+                  .replace(/\n[ \t]+/g, '\n')
+                  .trim();
+                if (!formatted) return base;
+                if (!base) return formatted;
+                if (base.slice(-1) === '\n' || formatted.charAt(0) === '\n') {
+                  return base + formatted;
+                }
+                return base + ' ' + formatted;
+              }
               for (var i = event.resultIndex; i < event.results.length; i++) {
                 var seg = String(event.results[i][0].transcript || '').trim();
                 if (!seg) continue;
                 if (event.results[i].isFinal) {
-                  committedText = committedText ? committedText + '\n' + seg : seg;
+                  committedText = appendSpoken(committedText, seg);
                 } else {
-                  interim = interim ? interim + ' ' + seg : seg;
+                  interim = appendSpoken(interim, seg);
                 }
               }
-              localState.draftText = interim
-                ? (committedText ? committedText + '\n' + interim : interim)
-                : committedText;
+              localState.draftText = interim ? appendSpoken(committedText, interim) : committedText;
               var el = document.getElementById('ai-prompt-input');
               if (el) {
                 el.value = localState.draftText;

@@ -589,18 +589,30 @@
 
             rec.onresult = function (ev) {
               var interim = '';
+              function appendSpoken(base, segText) {
+                var formatted = String(segText || '')
+                  .replace(/\s*\b(à|a)\s+la\s+ligne\b\s*/gi, '\n')
+                  .replace(/\s*\bnouvelle\s+ligne\b\s*/gi, '\n')
+                  .replace(/[ \t]+\n/g, '\n')
+                  .replace(/\n[ \t]+/g, '\n')
+                  .trim();
+                if (!formatted) return base;
+                if (!base) return formatted;
+                if (base.slice(-1) === '\n' || formatted.charAt(0) === '\n') {
+                  return base + formatted;
+                }
+                return base + ' ' + formatted;
+              }
               for (var i = ev.resultIndex; i < ev.results.length; i++) {
                 var seg = String(ev.results[i][0].transcript || '').trim();
                 if (!seg) continue;
                 if (ev.results[i].isFinal) {
-                  committedText = committedText ? committedText + '\n' + seg : seg;
+                  committedText = appendSpoken(committedText, seg);
                 } else {
-                  interim = interim ? interim + ' ' + seg : seg;
+                  interim = appendSpoken(interim, seg);
                 }
               }
-              st.promptText = interim
-                ? (committedText ? committedText + '\n' + interim : interim)
-                : committedText;
+              st.promptText = interim ? appendSpoken(committedText, interim) : committedText;
               var el = inputElLive();
               if (el) {
                 el.value = st.promptText;
