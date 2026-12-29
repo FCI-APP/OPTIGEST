@@ -843,9 +843,9 @@
       '</div>' +
       errorBannerHtml +
       '<div class="ai-hub-composer">' +
-      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+      '<div class="ai-hub-composer__toolbar">' +
       '<label for="ai-context-select" class="shell-card__meta-label" style="margin:0;">Contexte :</label>' +
-      '<select id="ai-context-select" class="clients-toolbar__search" style="flex:1;min-width:220px;">' +
+      '<select id="ai-context-select" class="clients-toolbar__search" style="min-width:190px;max-width:260px;">' +
       contextOptions +
       '</select>' +
       '<label for="ai-mic-lang" class="shell-card__meta-label" style="margin:0;">Dictée :</label>' +
@@ -857,6 +857,19 @@
       (localState.micLang === 'ar-MA' ? ' selected' : '') +
       '>AR (ar-MA)</option>' +
       '</select>' +
+      '<button type="button" id="ai-mic-btn" class="btn btn--secondary btn--sm ai-hub-mic-btn' +
+      (localState.isListening ? ' is-listening' : '') +
+      '" title="Dictée vocale gratuite">' +
+      (localState.isListening ? 'Stop micro' : 'Micro') +
+      '</button>' +
+      '<button type="button" id="ai-clear-input-btn" class="btn btn--secondary btn--sm" title="Effacer le texte saisi ou dicté"' +
+      (localState.isSending ? ' disabled' : '') +
+      '>Effacer</button>' +
+      '<button type="button" id="ai-send-btn" class="btn btn--primary btn--sm"' +
+      (localState.isSending ? ' disabled' : '') +
+      '>' +
+      (localState.isSending ? 'Envoi...' : 'Envoyer') +
+      '</button>' +
       '</div>' +
       (localState.micNotice
         ? '<div style="font-size:12px;color:#B91C1C;font-weight:600;">' +
@@ -864,24 +877,11 @@
           '</div>'
         : '') +
       '<div class="ai-hub-composer__row">' +
-      '<textarea id="ai-prompt-input" class="ai-hub-composer__textarea" placeholder="Posez votre question optique, demandez un conseil verre ou un message client..."' +
+      '<textarea id="ai-prompt-input" class="ai-hub-composer__textarea" rows="3" style="width:100%;min-height:78px;" placeholder="Posez votre question optique, demandez un conseil verre ou un message client..."' +
       (localState.isSending ? ' disabled' : '') +
       '>' +
       escapeHtml(localState.draftText) +
       '</textarea>' +
-      '<button type="button" id="ai-mic-btn" class="btn btn--secondary ai-hub-mic-btn' +
-      (localState.isListening ? ' is-listening' : '') +
-      '" title="Dictée vocale gratuite">' +
-      (localState.isListening ? 'Stop micro' : 'Micro') +
-      '</button>' +
-      '<button type="button" id="ai-clear-input-btn" class="btn btn--secondary" title="Effacer le texte saisi ou dicté"' +
-      (localState.isSending ? ' disabled' : '') +
-      '>Effacer</button>' +
-      '<button type="button" id="ai-send-btn" class="btn btn--primary"' +
-      (localState.isSending ? ' disabled' : '') +
-      '>' +
-      (localState.isSending ? 'Envoi...' : 'Envoyer') +
-      '</button>' +
       '</div>' +
       '</div>' +
       '</section>' +

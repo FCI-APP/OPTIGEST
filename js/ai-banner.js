@@ -309,6 +309,23 @@
       '<button type="button" class="btn btn--secondary btn--sm" data-aib-clear="' +
       escapeHtml(opts.sheetId) +
       '" title="Effacer le texte saisi ou dicté">Effacer</button>' +
+      (isPrs
+        ? '<button type="button" class="btn btn--secondary btn--sm" data-aib-prefill="' +
+          escapeHtml(opts.sheetId) +
+          '"' +
+          (st.isLoading ? ' disabled' : '') +
+          '>Préremplir la fiche (aperçu)</button>' +
+          '<input type="number" min="0" step="50" class="clients-toolbar__search" style="width:125px;" placeholder="Budget (MAD)" value="' +
+          escapeHtml(st.budgetMad) +
+          '" data-aib-budget="' +
+          escapeHtml(opts.sheetId) +
+          '">' +
+          '<button type="button" class="btn btn--primary btn--sm" data-aib-budget-btn="' +
+          escapeHtml(opts.sheetId) +
+          '"' +
+          (st.isLoading ? ' disabled' : '') +
+          '>Proposer verres &amp; montures</button>'
+        : '') +
       '<button type="button" class="btn btn--ghost btn--sm" data-aib-toggle="' +
       escapeHtml(opts.sheetId) +
       '">' +
@@ -320,7 +337,7 @@
         ? ''
         : '<div class="ai-banner__body">' +
           '<div class="ai-banner__prompt-row">' +
-          '<textarea class="ai-hub-composer__textarea" style="min-height:42px;" rows="2" placeholder="' +
+          '<textarea class="ai-hub-composer__textarea" rows="3" placeholder="' +
           escapeHtml(
             isPrs
               ? 'Saisissez ou dictez les infos client / ordonnance, ou posez une question...'
@@ -331,25 +348,6 @@
           '">' +
           escapeHtml(st.promptText) +
           '</textarea>' +
-          (isPrs
-            ? '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-              '<button type="button" class="btn btn--secondary btn--sm" data-aib-prefill="' +
-              escapeHtml(opts.sheetId) +
-              '"' +
-              (st.isLoading ? ' disabled' : '') +
-              '>Préremplir la fiche (aperçu)</button>' +
-              '<input type="number" min="0" step="50" class="clients-toolbar__search" style="width:140px;" placeholder="Budget (MAD)" value="' +
-              escapeHtml(st.budgetMad) +
-              '" data-aib-budget="' +
-              escapeHtml(opts.sheetId) +
-              '">' +
-              '<button type="button" class="btn btn--primary btn--sm" data-aib-budget-btn="' +
-              escapeHtml(opts.sheetId) +
-              '"' +
-              (st.isLoading ? ' disabled' : '') +
-              '>Proposer verres &amp; montures</button>' +
-              '</div>'
-            : '') +
           '</div>' +
           (st.micNotice
             ? '<div style="font-size:12px;color:#B91C1C;font-weight:600;margin-top:6px;">' +
