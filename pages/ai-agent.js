@@ -874,6 +874,9 @@
       '" title="Dictée vocale gratuite">' +
       (localState.isListening ? 'Stop micro' : 'Micro') +
       '</button>' +
+      '<button type="button" id="ai-clear-input-btn" class="btn btn--secondary" title="Effacer le texte saisi ou dicté"' +
+      (localState.isSending ? ' disabled' : '') +
+      '>Effacer</button>' +
       '<button type="button" id="ai-send-btn" class="btn btn--primary"' +
       (localState.isSending ? ' disabled' : '') +
       '>' +
@@ -974,6 +977,27 @@
           localState.messages.pop();
         }
         sendUserPrompt(retryText);
+      });
+    }
+
+    var clearInputBtn = document.getElementById('ai-clear-input-btn');
+    if (clearInputBtn) {
+      clearInputBtn.addEventListener('click', function () {
+        if (localState.isListening && localState.recognition) {
+          try { localState.recognition.stop(); } catch (_e) {}
+          localState.isListening = false;
+        }
+        localState.draftText = '';
+        localState.micNotice = '';
+        localState.lastError = '';
+        var el = document.getElementById('ai-prompt-input');
+        if (el) {
+          el.value = '';
+          el.focus();
+        }
+        if (handlers && handlers.onNotify) {
+          handlers.onNotify('Zone de saisie Agent IA effacée.');
+        }
       });
     }
 

@@ -306,6 +306,9 @@
       '">' +
       (st.isListening ? 'Stop micro' : 'Dicter (Micro)') +
       '</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" data-aib-clear="' +
+      escapeHtml(opts.sheetId) +
+      '" title="Effacer le texte saisi ou dicté">Effacer</button>' +
       '<button type="button" class="btn btn--ghost btn--sm" data-aib-toggle="' +
       escapeHtml(opts.sheetId) +
       '">' +
@@ -515,6 +518,24 @@
       applyBtn.addEventListener('click', function () {
         opts.onApplyPrefill(st.prefillPreview);
         st.prefillPreview = null;
+      });
+    }
+
+    var clearBtn = root.querySelector('[data-aib-clear]');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        if (st.isListening && st.recognition) {
+          try { st.recognition.stop(); } catch (_e) {}
+          st.isListening = false;
+        }
+        st.promptText = '';
+        st.budgetMad = '';
+        st.replyText = '';
+        st.errorText = '';
+        st.micNotice = '';
+        st.prefillPreview = null;
+        if (opts.onNotify) opts.onNotify('Zone Agent IA effacée.');
+        rerender();
       });
     }
 
