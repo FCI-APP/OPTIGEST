@@ -15,10 +15,19 @@
   var SETTINGS_LOCAL_KEY = 'optigest_ai_settings_local_v1';
   var HISTORY_KEY_PREFIX = 'optigest_ai_history_v1_';
 
+  var TONES = [
+    'Professionnel & standard',
+    'Court & direct (SMS)',
+    'Chaleureux & commercial (WhatsApp)',
+    'Relance ferme mais courtoise (Impayé)',
+    'Arabe / Darija'
+  ];
+
   var localState = {
     activeConvId: null,
     messages: [],
     selectedContextValue: '',
+    tone: TONES[0],
     draftText: '',
     isSending: false,
     lastError: '',
@@ -27,6 +36,7 @@
     historyOpen: false,
     micLang: 'fr-FR',
     isListening: false,
+    wantListening: false,
     recognition: null,
     micNotice: ''
   };
@@ -236,16 +246,65 @@
     var readyOrders = storeCtx.orders.filter(function (o) {
       return o.status === 'Prête' || o.status === 'Prête en magasin';
     });
+    var blockedOrders = storeCtx.orders.filter(function (o) {
+      return o.dueState === 'blocked' || o.is_blocked;
+    });
+    var lowStockProducts = storeCtx.products.filter(function (p) {
+      return Number(p.stock_qty || 0) <= Number(p.min_stock_threshold || 3);
+    });
+    var alertCounts =
+      window.OPTIGEST_COMM && window.OPTIGEST_COMM.computeStoreAlertCounts
+        ? window.OPTIGEST_COMM.computeStoreAlertCounts(storeCtx.storeId)
+        : null;
 
     var summaryLines = [
       'Magasin actif (cloisonnement strict store_id) : ' + storeObj.name + ' (' + storeCtx.storeId + ').',
+      'Nature de rédaction / ton demandé : ' + (localState.tone || TONES[0]) + '.',
       'Clients enregistrés : ' + storeCtx.clients.length + '.',
       'Prescriptions archivées : ' + storeCtx.prescriptions.length + '.',
-      'Commandes totales : ' + storeCtx.orders.length + ' (dont prêtes : ' + readyOrders.length + ').',
-      'Produits / demandes catalogués : ' + storeCtx.products.length + '.',
+      'Commandes totales : ' + storeCtx.orders.length + ' (prêtes non retirées : ' + readyOrders.length + ', bloquées : ' + blockedOrders.length + ').',
+      'Produits / demandes catalogués : ' + storeCtx.products.length + ' (alertes stock bas / ruptures : ' + lowStockProducts.length + ').',
       'Rappels WhatsApp/SMS : ' + storeCtx.reminders.length + '.',
       'Comptabilité magasin : Encaissements clients = ' + Math.round(totalClientIn) + ' MAD, Dettes clients = ' + Math.round(totalClientDue) + ' MAD, Paiements fournisseurs = ' + Math.round(totalSupOut) + ' MAD, Solde net = ' + Math.round(totalClientIn - totalSupOut) + ' MAD.'
     ];
+
+    if (alertCounts) {
+      summaryLines.push(
+        'Alertes temps réel par feuille : Commandes = ' +
+          alertCounts.orders +
+          ', Produits/Stock = ' +
+          alertCounts.inventory +
+          ', Livraisons prêtes = ' +
+          alertCounts.deliveries +
+          ', Paiements en retard/dus = ' +
+          alertCounts.payments +
+          ', Rappels en attente = ' +
+          alertCounts.reminders +
+          '.'
+      );
+    }
+
+    if (readyOrders.length > 0 || blockedOrders.length > 0) {
+      summaryLines.push(
+        'Détail alertes Commandes : ' +
+          JSON.stringify(
+            readyOrders.concat(blockedOrders).slice(0, 8).map(function (o) {
+              return { ref: o.ref, client: o.client || o.client_name, status: o.status, due_mad: o.dueMad || o.due_mad || 0 };
+            })
+          )
+      );
+    }
+
+    if (lowStockProducts.length > 0) {
+      summaryLines.push(
+        'Détail alertes Stock : ' +
+          JSON.stringify(
+            lowStockProducts.slice(0, 8).map(function (p) {
+              return { sku: p.sku, name: p.name, client: p.client_name || '', qty: p.stock_qty, min: p.min_stock_threshold };
+            })
+          )
+      );
+    }
 
     if (selectedContextValue) {
       var parts = selectedContextValue.split('::');
@@ -653,6 +712,12 @@
             '<button type="button" class="btn btn--secondary btn--sm" data-ai-copy="' +
             idx +
             '">Copier</button>' +
+            '<button type="button" class="btn btn--primary btn--sm" data-ai-direct-wa="' +
+            idx +
+            '">WhatsApp</button>' +
+            '<button type="button" class="btn btn--secondary btn--sm" data-ai-direct-sms="' +
+            idx +
+            '">SMS</button>' +
             '<button type="button" class="btn btn--primary btn--sm" data-ai-send-rem="' +
             idx +
             '">Envoyer vers Rappels WhatsApp &amp; SMS</button>' +
@@ -809,24 +874,51 @@
       '</div>' +
       '<div class="ai-hub-layout">' +
       '<aside class="ai-hub-sidebar" aria-label="Actions rapides Agent IA">' +
+      (function () {
+        var ac =
+          window.OPTIGEST_COMM && window.OPTIGEST_COMM.computeStoreAlertCounts
+            ? window.OPTIGEST_COMM.computeStoreAlertCounts(state.storeId)
+            : { orders: 0, inventory: 0, deliveries: 0, payments: 0, reminders: 0, total: 0 };
+        return (
+          '<article class="alerts-box" style="margin-bottom:0;" aria-label="Alertes du magasin actif">' +
+          '<div class="alerts-box__header" style="margin-bottom:6px;">' +
+          '<h2 class="alerts-box__title">Alertes actives (' +
+          ac.total +
+          ')</h2>' +
+          '</div>' +
+          '<div style="display:grid;gap:4px;font-size:12.5px;margin-bottom:8px;">' +
+          '<div>Commandes prêtes / bloquées : <strong>' + ac.orders + '</strong></div>' +
+          '<div>Stock bas / ruptures : <strong>' + ac.inventory + '</strong></div>' +
+          '<div>Livraisons prêtes : <strong>' + ac.deliveries + '</strong></div>' +
+          '<div>Paiements en retard / dus : <strong>' + ac.payments + '</strong></div>' +
+          '<div>Rappels à envoyer : <strong>' + ac.reminders + '</strong></div>' +
+          '</div>' +
+          '<button type="button" class="btn btn--primary btn--sm" style="width:100%;" data-ai-quick="alertes">Analyser toutes les alertes</button>' +
+          '</article>'
+        );
+      })() +
       '<article class="panel-card">' +
-      '<div class="panel-card__header"><div><h2 class="panel-card__title">Actions rapides</h2><p class="panel-card__subtitle">Prompts métier prêts à l’emploi</p></div></div>' +
+      '<div class="panel-card__header"><div><h2 class="panel-card__title">Actions rapides</h2><p class="panel-card__subtitle">Nouvelles tâches OPTIGEST</p></div></div>' +
       '<div class="panel-card__body" style="padding:12px;display:grid;gap:8px;">' +
       '<button type="button" class="ai-hub-quick-btn" data-ai-quick="verres">' +
-      '<span class="ai-hub-quick-btn__title">Conseil verres</span>' +
-      '<span class="ai-hub-quick-btn__desc">Recommandation indice, géométrie et traitements Essilor / Zeiss / Hoya.</span>' +
+      '<span class="ai-hub-quick-btn__title">Conseil verres &amp; Couleurs</span>' +
+      '<span class="ai-hub-quick-btn__desc">Indice, géométrie, traitements et couleurs/dégradés adaptés au budget (MAD).</span>' +
       '</button>' +
       '<button type="button" class="ai-hub-quick-btn" data-ai-quick="relances">' +
-      '<span class="ai-hub-quick-btn__title">Relances clients</span>' +
-      '<span class="ai-hub-quick-btn__desc">Rédiger un message WhatsApp / SMS prêt à envoyer pour commande prête ou solde.</span>' +
+      '<span class="ai-hub-quick-btn__title">Relances WhatsApp &amp; SMS</span>' +
+      '<span class="ai-hub-quick-btn__desc">Message prêt selon le ton choisi pour envoi gratuit ou transfert vers Rappels.</span>' +
       '</button>' +
-      '<button type="button" class="ai-hub-quick-btn" data-ai-quick="analyse">' +
-      '<span class="ai-hub-quick-btn__title">Analyse magasin</span>' +
-      '<span class="ai-hub-quick-btn__desc">Synthèse des commandes, livraisons et dossiers en cours du magasin actif.</span>' +
+      '<button type="button" class="ai-hub-quick-btn" data-ai-quick="stock">' +
+      '<span class="ai-hub-quick-btn__title">Stock &amp; Ruptures</span>' +
+      '<span class="ai-hub-quick-btn__desc">Vérifier les ruptures, proposer des alternatives en stock et notifier les clients.</span>' +
+      '</button>' +
+      '<button type="button" class="ai-hub-quick-btn" data-ai-quick="livraisons">' +
+      '<span class="ai-hub-quick-btn__title">Livraisons &amp; Retraits</span>' +
+      '<span class="ai-hub-quick-btn__desc">Équipements prêts avec contrôle qualité OK et retraits à planifier.</span>' +
       '</button>' +
       '<button type="button" class="ai-hub-quick-btn" data-ai-quick="compta">' +
-      '<span class="ai-hub-quick-btn__title">Comptabilité</span>' +
-      '<span class="ai-hub-quick-btn__desc">Point sur les encaissements, dettes clients, fournisseurs et solde net.</span>' +
+      '<span class="ai-hub-quick-btn__title">Paiements &amp; Comptabilité</span>' +
+      '<span class="ai-hub-quick-btn__desc">Factures en retard, encaissements, dettes clients/fournisseurs et solde net.</span>' +
       '</button>' +
       '</div>' +
       '</article>' +
@@ -844,8 +936,14 @@
       errorBannerHtml +
       '<div class="ai-hub-composer">' +
       '<div class="ai-hub-composer__toolbar">' +
+      '<label for="ai-tone-select" class="shell-card__meta-label" style="margin:0;">Ton :</label>' +
+      '<select id="ai-tone-select" class="clients-toolbar__search" style="min-width:170px;max-width:220px;">' +
+      TONES.map(function (t) {
+        return '<option value="' + escapeHtml(t) + '"' + (localState.tone === t ? ' selected' : '') + '>' + escapeHtml(t) + '</option>';
+      }).join('') +
+      '</select>' +
       '<label for="ai-context-select" class="shell-card__meta-label" style="margin:0;">Contexte :</label>' +
-      '<select id="ai-context-select" class="clients-toolbar__search" style="min-width:190px;max-width:260px;">' +
+      '<select id="ai-context-select" class="clients-toolbar__search" style="min-width:170px;max-width:230px;">' +
       contextOptions +
       '</select>' +
       '<label for="ai-mic-lang" class="shell-card__meta-label" style="margin:0;">Dictée :</label>' +
@@ -1120,15 +1218,28 @@
       });
     }
 
+    var toneSel = document.getElementById('ai-tone-select');
+    if (toneSel) {
+      toneSel.addEventListener('change', function () {
+        localState.tone = toneSel.value;
+      });
+    }
+
     var QUICK_PROMPTS = {
+      alertes:
+        'Analyse toutes les alertes actives du magasin (commandes prêtes ou bloquées, stock bas/ruptures, livraisons prêtes, factures en retard/dues) et donne un plan d’action priorisé.',
       verres:
-        'Recommande le meilleur choix de verres (indice, géométrie, traitements Essilor / Zeiss / Hoya) pour le contexte sélectionné, sans diagnostic médical.',
+        'Recommande le meilleur choix de verres (indice, géométrie, traitements Essilor / Zeiss / Hoya) et de monture/couleur (y compris dégradés) pour le contexte sélectionné, sans diagnostic médical.',
       relances:
-        'Rédige un message WhatsApp / SMS court, poli et professionnel en français pour relancer le client sélectionné (commande prête ou solde à régler).',
-      analyse:
-        'Fais une synthèse structurée des commandes, livraisons et dossiers en cours uniquement pour le magasin actif.',
+        'Rédige un message WhatsApp / SMS prêt à envoyer pour relancer le client sélectionné selon le ton choisi (' +
+        localState.tone +
+        ').',
+      stock:
+        'Analyse les références en rupture ou stock bas du magasin actif, propose des alternatives en stock et rédige un message pour prévenir les clients concernés.',
+      livraisons:
+        'Fais le point sur les livraisons prêtes avec contrôle qualité OK et propose le message de retrait pour les clients concernés.',
       compta:
-        'Présente un point comptable clair pour le magasin actif : encaissements clients, dettes clients, paiements fournisseurs et solde net en MAD.'
+        'Présente un point comptable et paiements clair pour le magasin actif : factures en retard, encaissements clients, dettes clients/fournisseurs et solde net en MAD.'
     };
 
     container.querySelectorAll('[data-ai-quick]').forEach(function (btn) {
@@ -1150,11 +1261,78 @@
       });
     });
 
+    function getTargetFromContext() {
+      var targetClient = storeCtx.clients[0] || null;
+      var orderRef = 'IA';
+      if (localState.selectedContextValue) {
+        var parts = localState.selectedContextValue.split('::');
+        if (parts[0] === 'client') {
+          targetClient = storeCtx.clients.find(function (c) { return c.id === parts[1]; }) || targetClient;
+        } else if (parts[0] === 'order') {
+          var ord = storeCtx.orders.find(function (o) { return o.id === parts[1] || o.ref === parts[1]; });
+          if (ord) {
+            orderRef = ord.ref || 'IA';
+            targetClient =
+              storeCtx.clients.find(function (c) { return c.id === ord.client_id || c.full_name === ord.client_name; }) ||
+              { id: ord.client_id || '', full_name: ord.client_name || 'Client', phone: '' };
+          }
+        }
+      }
+      return {
+        clientId: targetClient ? targetClient.id || '' : '',
+        clientName: targetClient ? targetClient.full_name || 'Client' : 'Client',
+        phone: targetClient ? targetClient.phone || '' : '',
+        orderRef: orderRef
+      };
+    }
+
     container.querySelectorAll('[data-ai-copy]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var idx = Number(btn.getAttribute('data-ai-copy'));
         var msg = localState.messages[idx];
         if (msg) copyText(msg.text, handlers && handlers.onNotify);
+      });
+    });
+
+    container.querySelectorAll('[data-ai-direct-wa]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var idx = Number(btn.getAttribute('data-ai-direct-wa'));
+        var msg = localState.messages[idx];
+        if (msg && window.OPTIGEST_COMM) {
+          var t = getTargetFromContext();
+          window.OPTIGEST_COMM.sendWhatsApp({
+            storeId: state.storeId,
+            tenantId: state.tenantId,
+            clientId: t.clientId,
+            clientName: t.clientName,
+            phone: t.phone,
+            orderRef: t.orderRef,
+            reminderType: 'Message Agent IA',
+            message: String(msg.text || '').replace(/\*\*/g, '').trim(),
+            onNotify: handlers && handlers.onNotify
+          });
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-ai-direct-sms]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var idx = Number(btn.getAttribute('data-ai-direct-sms'));
+        var msg = localState.messages[idx];
+        if (msg && window.OPTIGEST_COMM) {
+          var t = getTargetFromContext();
+          window.OPTIGEST_COMM.sendSms({
+            storeId: state.storeId,
+            tenantId: state.tenantId,
+            clientId: t.clientId,
+            clientName: t.clientName,
+            phone: t.phone,
+            orderRef: t.orderRef,
+            reminderType: 'Message Agent IA',
+            message: String(msg.text || '').replace(/\*\*/g, '').trim(),
+            onNotify: handlers && handlers.onNotify
+          });
+        }
       });
     });
 
