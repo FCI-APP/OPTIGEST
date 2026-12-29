@@ -104,8 +104,22 @@
     if (!elements.sidebarNav) {
       return;
     }
+    var alertCounts =
+      window.OPTIGEST_COMM && window.OPTIGEST_COMM.computeStoreAlertCounts
+        ? window.OPTIGEST_COMM.computeStoreAlertCounts(state.storeId)
+        : {};
+
     elements.sidebarNav.innerHTML = data.MODULES.map(function (mod) {
       var isActive = mod.id === state.activeModuleId;
+      var count = Number(alertCounts[mod.id] || 0);
+      var alertBadgeHtml =
+        count > 0
+          ? '<span class="nav-item__alert-badge" title="' +
+            count +
+            ' alerte(s) / rappel(s)">' +
+            count +
+            '</span>'
+          : '';
       var tagHtml =
         mod.status === 'demo'
           ? '<span class="nav-item__tag nav-item__tag--demo">' + (state.demoMode ? 'Démo' : 'Actif') + '</span>'
@@ -128,6 +142,7 @@
         '<span class="nav-item__label">' +
         mod.label +
         '</span>' +
+        alertBadgeHtml +
         tagHtml +
         '</button>' +
         '</li>'
@@ -141,6 +156,8 @@
       });
     });
   }
+
+  window.OPTIGEST_REFRESH_SIDEBAR_BADGES = renderSidebarNav;
 
   function renderAuthScreen() {
     if (!elements.mainContent) {

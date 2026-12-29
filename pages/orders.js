@@ -423,7 +423,13 @@
             getStatusClass(o.status) +
             '"><span class="status-badge__dot" aria-hidden="true"></span>' +
             escapeHtml(o.status) +
-            '</span></td>' +
+            '</span>' +
+            (window.OPTIGEST_COMM
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderReminderBadgeHtml(o.ref, o.client, o.store_id || state.storeId) +
+                '</div>'
+              : '') +
+            '</td>' +
             '<td>' +
             '<div class="table-actions">' +
             (nextStatus
@@ -610,21 +616,22 @@
     });
 
     var orderAlertsHtml =
-      alertOrders.length > 0
-        ? '<section class="alerts-box" aria-label="Alertes commandes">' +
-          '<div class="alerts-box__header">' +
-          '<h2 class="alerts-box__title">Alertes Commandes (' +
-          alertOrders.length +
-          ' dossier(s) à relancer)</h2>' +
-          '</div>' +
-          '<div class="alerts-box__list">' +
+      '<section class="alerts-box" aria-label="Alertes commandes">' +
+      '<div class="alerts-box__header">' +
+      '<h2 class="alerts-box__title">Alertes Commandes (' +
+      alertOrders.length +
+      ' dossier(s) à relancer)</h2>' +
+      '</div>' +
+      (window.OPTIGEST_COMM ? window.OPTIGEST_COMM.renderSenderBarHtml(state.storeId, 'ord') : '') +
+      (alertOrders.length > 0
+        ? '<div class="alerts-box__list">' +
           alertOrders
             .slice(0, 5)
             .map(function (o) {
               var isReady = o.status === 'Prête' || o.status === 'Prête en magasin';
               return (
                 '<div class="alerts-box__item">' +
-                '<div><strong>' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>' +
                 escapeHtml(o.ref) +
                 ' — ' +
                 escapeHtml(o.client) +
@@ -634,6 +641,9 @@
                   : '<span class="status-badge status-badge--bloquee">Bloqué · Reste ' +
                     escapeHtml(data.formatMad(o.dueMad)) +
                     '</span>') +
+                (window.OPTIGEST_COMM
+                  ? window.OPTIGEST_COMM.renderReminderBadgeHtml(o.ref, o.client, o.store_id || state.storeId)
+                  : '') +
                 '</div>' +
                 '<div style="display:flex;gap:6px;">' +
                 '<button type="button" class="btn btn--primary btn--sm" data-ord-wa="' +
@@ -647,9 +657,9 @@
               );
             })
             .join('') +
-          '</div>' +
-          '</section>'
-        : '';
+          '</div>'
+        : '<div style="font-size:13px;color:var(--color-text-secondary);">Aucune commande prête non retirée ou bloquée actuellement.</div>') +
+      '</section>';
 
     container.innerHTML =
       '<section aria-labelledby="orders-heading">' +
@@ -964,10 +974,25 @@
         message: msg,
         onNotify: function (m) {
           if (handlers && handlers.onNotify) handlers.onNotify(m);
+        },
+        onDone: function () {
+          renderOrdersPage(container, state, handlers);
         }
       };
       if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
       else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    if (window.OPTIGEST_COMM && window.OPTIGEST_COMM.bindSenderBarEvents) {
+      window.OPTIGEST_COMM.bindSenderBarEvents(
+        container,
+        state.storeId,
+        'ord',
+        handlers && handlers.onNotify,
+        function () {
+          renderOrdersPage(container, state, handlers);
+        }
+      );
     }
 
     container.querySelectorAll('[data-ord-wa]').forEach(function (btn) {

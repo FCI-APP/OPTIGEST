@@ -189,7 +189,13 @@
             getStatusClass(d.status) +
             '"><span class="status-badge__dot" aria-hidden="true"></span>' +
             escapeHtml(d.status) +
-            '</span></td>' +
+            '</span>' +
+            (window.OPTIGEST_COMM
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderReminderBadgeHtml(d.order_ref, d.client_name, d.store_id || state.storeId) +
+                '</div>'
+              : '') +
+            '</td>' +
             '<td>' +
             '<div class="table-actions">' +
             (d.status !== 'Livrée'
@@ -342,26 +348,30 @@
     });
 
     var deliveryAlertsHtml =
-      alertDeliveries.length > 0
-        ? '<section class="alerts-box" aria-label="Alertes livraisons prêtes">' +
-          '<div class="alerts-box__header">' +
-          '<h2 class="alerts-box__title">Alertes Livraisons (' +
-          alertDeliveries.length +
-          ' équipement(s) prêt(s) à remettre)</h2>' +
-          '</div>' +
-          '<div class="alerts-box__list">' +
+      '<section class="alerts-box" aria-label="Alertes livraisons prêtes">' +
+      '<div class="alerts-box__header">' +
+      '<h2 class="alerts-box__title">Alertes Livraisons (' +
+      alertDeliveries.length +
+      ' équipement(s) prêt(s) à remettre)</h2>' +
+      '</div>' +
+      (window.OPTIGEST_COMM ? window.OPTIGEST_COMM.renderSenderBarHtml(state.storeId, 'del') : '') +
+      (alertDeliveries.length > 0
+        ? '<div class="alerts-box__list">' +
           alertDeliveries
             .slice(0, 5)
             .map(function (d) {
               return (
                 '<div class="alerts-box__item">' +
-                '<div><strong>' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>' +
                 escapeHtml(d.order_ref) +
                 ' — ' +
                 escapeHtml(d.client_name) +
                 '</strong> · Prévue : ' +
                 escapeHtml(formatDateFr(d.scheduled_date)) +
                 ' · <span class="status-badge status-badge--livree">Contrôle OK</span>' +
+                (window.OPTIGEST_COMM
+                  ? window.OPTIGEST_COMM.renderReminderBadgeHtml(d.order_ref, d.client_name, d.store_id || state.storeId)
+                  : '') +
                 '</div>' +
                 '<div style="display:flex;gap:6px;">' +
                 '<button type="button" class="btn btn--primary btn--sm" data-del-wa="' +
@@ -375,9 +385,9 @@
               );
             })
             .join('') +
-          '</div>' +
-          '</section>'
-        : '';
+          '</div>'
+        : '<div style="font-size:13px;color:var(--color-text-secondary);">Aucune livraison prête en attente de remise actuellement.</div>') +
+      '</section>';
 
     container.innerHTML =
       '<section aria-labelledby="deliveries-heading">' +
@@ -646,10 +656,25 @@
         message: msg,
         onNotify: function (m) {
           if (handlers && handlers.onNotify) handlers.onNotify(m);
+        },
+        onDone: function () {
+          renderDeliveriesPage(container, state, handlers);
         }
       };
       if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
       else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    if (window.OPTIGEST_COMM && window.OPTIGEST_COMM.bindSenderBarEvents) {
+      window.OPTIGEST_COMM.bindSenderBarEvents(
+        container,
+        state.storeId,
+        'del',
+        handlers && handlers.onNotify,
+        function () {
+          renderDeliveriesPage(container, state, handlers);
+        }
+      );
     }
 
     container.querySelectorAll('[data-del-wa]').forEach(function (btn) {

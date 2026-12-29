@@ -34,7 +34,8 @@
 
 .sidebar__logo-frame {
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 16 / 10;
+  min-height: 152px;
   border-radius: 12px;
   background: #FFFFFF;
   padding: 6px;

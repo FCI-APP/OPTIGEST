@@ -343,6 +343,11 @@
                     : '<span class="data-table__equip">Aucune alternative en stock</span>';
                 })()
               : '') +
+            (p.client_name && window.OPTIGEST_COMM
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderReminderBadgeHtml(p.sku, p.client_name, p.store_id || state.storeId) +
+                '</div>'
+              : '') +
             '</td>' +
             '<td>' +
             '<div class="table-actions">' +
@@ -502,14 +507,15 @@
       : '';
 
     var stockAlertsHtml =
-      lowStockProducts.length > 0
-        ? '<section class="alerts-box" aria-label="Alertes stock bas et ruptures">' +
-          '<div class="alerts-box__header">' +
-          '<h2 class="alerts-box__title">Alertes Stock &amp; Ruptures (' +
-          lowStockProducts.length +
-          ' référence(s) sous seuil)</h2>' +
-          '</div>' +
-          '<div class="alerts-box__list">' +
+      '<section class="alerts-box" aria-label="Alertes stock bas et ruptures">' +
+      '<div class="alerts-box__header">' +
+      '<h2 class="alerts-box__title">Alertes Stock &amp; Ruptures (' +
+      lowStockProducts.length +
+      ' référence(s) sous seuil)</h2>' +
+      '</div>' +
+      (window.OPTIGEST_COMM ? window.OPTIGEST_COMM.renderSenderBarHtml(state.storeId, 'inv') : '') +
+      (lowStockProducts.length > 0
+        ? '<div class="alerts-box__list">' +
           lowStockProducts
             .slice(0, 5)
             .map(function (p) {
@@ -517,7 +523,7 @@
               var th = Number(p.min_stock_threshold || 3);
               return (
                 '<div class="alerts-box__item">' +
-                '<div><strong>' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>' +
                 escapeHtml(p.name) +
                 '</strong>' +
                 (p.client_name ? ' · Client : ' + escapeHtml(p.client_name) : '') +
@@ -525,6 +531,9 @@
                 q +
                 '</strong> / Seuil : ' +
                 th +
+                (p.client_name && window.OPTIGEST_COMM
+                  ? window.OPTIGEST_COMM.renderReminderBadgeHtml(p.sku, p.client_name, p.store_id || state.storeId)
+                  : '') +
                 '</div>' +
                 (q <= 0
                   ? '<span class="status-badge status-badge--rupture">Rupture</span>'
@@ -533,9 +542,9 @@
               );
             })
             .join('') +
-          '</div>' +
-          '</section>'
-        : '';
+          '</div>'
+        : '<div style="font-size:13px;color:var(--color-text-secondary);">Aucune rupture ou alerte de stock bas actuellement.</div>') +
+      '</section>';
 
     container.innerHTML =
       '<section aria-labelledby="inventory-heading">' +
@@ -860,10 +869,25 @@
         message: msg,
         onNotify: function (m) {
           if (handlers && handlers.onNotify) handlers.onNotify(m);
+        },
+        onDone: function () {
+          renderInventoryPage(container, state, handlers);
         }
       };
       if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
       else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    if (window.OPTIGEST_COMM && window.OPTIGEST_COMM.bindSenderBarEvents) {
+      window.OPTIGEST_COMM.bindSenderBarEvents(
+        container,
+        state.storeId,
+        'inv',
+        handlers && handlers.onNotify,
+        function () {
+          renderInventoryPage(container, state, handlers);
+        }
+      );
     }
 
     container.querySelectorAll('[data-inv-wa]').forEach(function (btn) {

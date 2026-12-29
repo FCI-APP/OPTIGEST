@@ -251,7 +251,13 @@
             getStatusClass(p.status) +
             '"><span class="status-badge__dot" aria-hidden="true"></span>' +
             escapeHtml(p.status) +
-            '</span></td>' +
+            '</span>' +
+            (window.OPTIGEST_COMM
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderReminderBadgeHtml(p.invoice_ref || p.order_ref, p.client_name, p.store_id || state.storeId) +
+                '</div>'
+              : '') +
+            '</td>' +
             '<td>' +
             '<div class="table-actions">' +
             (p.status !== 'Encaissé'
@@ -396,20 +402,21 @@
       : '';
 
     var paymentAlertsHtml =
-      dueList.length > 0
-        ? '<section class="alerts-box" aria-label="Alertes échéances et impayés">' +
-          '<div class="alerts-box__header">' +
-          '<h2 class="alerts-box__title">Alertes Paiements &amp; Échéances (' +
-          dueList.length +
-          ' facture(s) à relancer)</h2>' +
-          '</div>' +
-          '<div class="alerts-box__list">' +
+      '<section class="alerts-box" aria-label="Alertes échéances et impayés">' +
+      '<div class="alerts-box__header">' +
+      '<h2 class="alerts-box__title">Alertes Paiements &amp; Échéances (' +
+      dueList.length +
+      ' facture(s) à relancer)</h2>' +
+      '</div>' +
+      (window.OPTIGEST_COMM ? window.OPTIGEST_COMM.renderSenderBarHtml(state.storeId, 'pay') : '') +
+      (dueList.length > 0
+        ? '<div class="alerts-box__list">' +
           dueList
             .slice(0, 5)
             .map(function (p) {
               return (
                 '<div class="alerts-box__item">' +
-                '<div><strong>' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>' +
                 escapeHtml(p.invoice_ref) +
                 ' — ' +
                 escapeHtml(p.client_name) +
@@ -422,6 +429,9 @@
                 '">' +
                 escapeHtml(p.status) +
                 '</span>' +
+                (window.OPTIGEST_COMM
+                  ? window.OPTIGEST_COMM.renderReminderBadgeHtml(p.invoice_ref || p.order_ref, p.client_name, p.store_id || state.storeId)
+                  : '') +
                 '</div>' +
                 '<div style="display:flex;gap:6px;">' +
                 '<button type="button" class="btn btn--primary btn--sm" data-pay-wa="' +
@@ -435,9 +445,9 @@
               );
             })
             .join('') +
-          '</div>' +
-          '</section>'
-        : '';
+          '</div>'
+        : '<div style="font-size:13px;color:var(--color-text-secondary);">Aucune facture en retard ou échéance due actuellement.</div>') +
+      '</section>';
 
     container.innerHTML =
       '<section aria-labelledby="payments-heading">' +
@@ -704,10 +714,25 @@
         message: msg,
         onNotify: function (m) {
           if (handlers && handlers.onNotify) handlers.onNotify(m);
+        },
+        onDone: function () {
+          renderPaymentsPage(container, state, handlers);
         }
       };
       if (channel === 'wa') window.OPTIGEST_COMM.sendWhatsApp(payload);
       else window.OPTIGEST_COMM.sendSms(payload);
+    }
+
+    if (window.OPTIGEST_COMM && window.OPTIGEST_COMM.bindSenderBarEvents) {
+      window.OPTIGEST_COMM.bindSenderBarEvents(
+        container,
+        state.storeId,
+        'pay',
+        handlers && handlers.onNotify,
+        function () {
+          renderPaymentsPage(container, state, handlers);
+        }
+      );
     }
 
     container.querySelectorAll('[data-pay-wa]').forEach(function (btn) {

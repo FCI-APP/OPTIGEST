@@ -690,6 +690,32 @@
       payment_method: 'Espèces',
       paid_at: '2026-12-23',
       status: 'Encaissé'
+    },
+    {
+      id: 'pay_006',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-A',
+      invoice_ref: 'FAC-2026-2006',
+      client_id: 'cli_002',
+      client_name: 'Youssef El Idrissi',
+      order_ref: 'CMD-2026-1047',
+      amount_mad: 2100,
+      payment_method: 'Chèque',
+      paid_at: '2026-12-28',
+      status: 'En retard'
+    },
+    {
+      id: 'pay_007',
+      tenant_id: 'demo-tenant',
+      store_id: 'MAG-B',
+      invoice_ref: 'FAC-2026-2007',
+      client_id: 'cli_006',
+      client_name: 'Karim Chraibi',
+      order_ref: 'CMD-2026-1045',
+      amount_mad: 1200,
+      payment_method: 'Virement',
+      paid_at: '2026-12-29',
+      status: 'Échéance due'
     }
   ];
 

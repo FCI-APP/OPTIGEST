@@ -318,10 +318,11 @@
 
     document.getElementById('comm-sms-confirm').addEventListener('click', function () {
       var val = document.getElementById('comm-sms-msg-val').value;
+      var editedPhone = document.getElementById('comm-sms-phone-val').value;
       var saved = recordSentReminder(
         Object.assign({}, opts, {
           channel: 'SMS',
-          phone: opts.phone || phoneInfo.e164,
+          phone: editedPhone || opts.phone || phoneInfo.e164,
           message: val
         })
       );
@@ -329,7 +330,95 @@
       if (opts.onNotify) {
         opts.onNotify('SMS marqué comme envoyé et enregistré dans Rappels (' + (opts.clientName || 'Client') + ').');
       }
+      if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+        window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+      }
       if (opts.onDone) opts.onDone(saved);
+    });
+  }
+
+  function saveClientPhone(clientId, clientName, storeId, phoneE164) {
+    var fb = window.OPTIGEST_FIREBASE;
+    var data = window.OPTIGEST_DATA || {};
+    if (!fb || !fb.localDb) return;
+    var clients = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
+    if (!clients || clients.length === 0) {
+      clients = (data.CLIENTS || []).slice();
+    }
+    var targetName = String(clientName || '').trim().toLowerCase();
+    var updated = false;
+    clients = clients.map(function (c) {
+      var match =
+        (clientId && c.id === clientId) ||
+        (targetName && String(c.full_name || '').trim().toLowerCase() === targetName && (!storeId || storeId === 'ALL' || !c.store_id || c.store_id === storeId));
+      if (match) {
+        updated = true;
+        return Object.assign({}, c, { phone: phoneE164 });
+      }
+      return c;
+    });
+    if (updated) {
+      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, clients);
+    }
+  }
+
+  function openClientPhonePrompt(opts, channel) {
+    var existing = document.getElementById('comm-phone-modal-backdrop');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    var wrapper = document.createElement('div');
+    wrapper.id = 'comm-phone-modal-backdrop';
+    wrapper.className = 'modal-backdrop';
+    wrapper.innerHTML =
+      '<div class="modal-card" id="comm-phone-modal" role="dialog" aria-modal="true" aria-labelledby="comm-phone-modal-title">' +
+      '<div class="modal-card__header">' +
+      '<h2 class="modal-card__title" id="comm-phone-modal-title">Numéro du client requis — ' +
+      escapeHtml(opts.clientName || 'Client') +
+      '</h2>' +
+      '<button type="button" class="btn btn--ghost btn--sm" id="comm-phone-close" aria-label="Fermer">✕</button>' +
+      '</div>' +
+      '<form id="comm-phone-form" class="modal-form">' +
+      '<div class="modal-form__field">' +
+      '<label for="comm-phone-input">Saisissez le numéro du client (+2126XXXXXXXX ou 06XXXXXXXX)</label>' +
+      '<input type="tel" id="comm-phone-input" required placeholder="0661-000000" value="' +
+      escapeHtml(opts.phone || '') +
+      '">' +
+      '</div>' +
+      '<div class="modal-form__actions">' +
+      '<button type="button" class="btn btn--ghost" id="comm-phone-cancel">Annuler</button>' +
+      '<button type="submit" class="btn btn--primary">Enregistrer &amp; Envoyer (' +
+      (channel === 'wa' ? 'WhatsApp' : 'SMS') +
+      ')</button>' +
+      '</div>' +
+      '</form>' +
+      '</div>';
+
+    document.body.appendChild(wrapper);
+    var inp = document.getElementById('comm-phone-input');
+    if (inp) inp.focus();
+
+    function close() {
+      if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
+    }
+
+    wrapper.addEventListener('click', function (e) {
+      if (e.target === wrapper) close();
+    });
+    document.getElementById('comm-phone-close').addEventListener('click', close);
+    document.getElementById('comm-phone-cancel').addEventListener('click', close);
+
+    document.getElementById('comm-phone-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var info = cleanPhoneNumber(inp ? inp.value : '');
+      if (!info.valid) {
+        if (opts.onNotify) opts.onNotify('Numéro invalide. Exemple : 0661123456 ou +212661123456.');
+        return;
+      }
+      saveClientPhone(opts.clientId, opts.clientName, opts.storeId, info.e164);
+      close();
+      var nextOpts = Object.assign({}, opts, { phone: info.e164 });
+      if (channel === 'wa') sendWhatsApp(nextOpts);
+      else sendSms(nextOpts);
     });
   }
 
@@ -337,9 +426,7 @@
     var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
     var phoneInfo = resolveTargetPhone(rawPhone, opts.storeId);
     if (!phoneInfo.valid) {
-      if (opts.onNotify) {
-        opts.onNotify('Numéro du client invalide ou manquant pour ' + (opts.clientName || 'ce client') + '.');
-      }
+      openClientPhonePrompt(opts, 'wa');
       return false;
     }
     var waUrl = 'https://wa.me/' + phoneInfo.waDigits + '?text=' + encodeURIComponent(opts.message || '');
@@ -350,8 +437,11 @@
         phone: rawPhone || phoneInfo.e164
       })
     );
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
     if (opts.onNotify) {
-      opts.onNotify('WhatsApp ouvert pour ' + phoneInfo.e164 + ' et enregistré dans Rappels.');
+      opts.onNotify('WhatsApp ouvert pour ' + phoneInfo.e164 + ' et enregistré (Envoyé) dans Rappels.');
     }
     if (opts.onDone) opts.onDone(saved);
     return true;
@@ -361,9 +451,7 @@
     var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
     var phoneInfo = resolveTargetPhone(rawPhone, opts.storeId);
     if (!phoneInfo.valid) {
-      if (opts.onNotify) {
-        opts.onNotify('Numéro du client invalide ou manquant pour ' + (opts.clientName || 'ce client') + '.');
-      }
+      openClientPhonePrompt(opts, 'sms');
       return false;
     }
 
@@ -375,8 +463,11 @@
           phone: rawPhone || phoneInfo.e164
         })
       );
+      if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+        window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+      }
       if (opts.onNotify) {
-        opts.onNotify('Application Messages ouverte pour ' + phoneInfo.e164 + ' et enregistrée dans Rappels.');
+        opts.onNotify('Application Messages ouverte pour ' + phoneInfo.e164 + ' et enregistrée (Envoyé) dans Rappels.');
       }
       if (opts.onDone) opts.onDone(saved);
     } else {
@@ -392,6 +483,219 @@
     return true;
   }
 
+  function getReminderStatusInfo(orderRef, clientName, storeId) {
+    var fb = window.OPTIGEST_FIREBASE;
+    var data = window.OPTIGEST_DATA || {};
+    var list =
+      fb && fb.localDb && fb.localDb.getAll(fb.COLLECTIONS.REMINDERS).length > 0
+        ? fb.localDb.getAll(fb.COLLECTIONS.REMINDERS)
+        : data.REMINDERS || [];
+
+    var refKey = String(orderRef || '').trim().toLowerCase();
+    var nameKey = String(clientName || '').trim().toLowerCase();
+
+    var matches = list.filter(function (r) {
+      if (storeId && storeId !== 'ALL' && r.store_id && r.store_id !== storeId) return false;
+      var rRef = String(r.order_ref || '').trim().toLowerCase();
+      var rName = String(r.client_name || '').trim().toLowerCase();
+      if (refKey && refKey !== '—' && rRef === refKey) return true;
+      if (nameKey && rName === nameKey) return true;
+      return false;
+    });
+
+    if (matches.length === 0) {
+      return { status: 'Non envoyé', channel: '', sent_at: '', sender_phone: '' };
+    }
+
+    var sentMatch = matches.find(function (m) {
+      return m.status === 'Envoyé';
+    });
+    return sentMatch || matches[0];
+  }
+
+  function renderReminderBadgeHtml(orderRef, clientName, storeId) {
+    var info = getReminderStatusInfo(orderRef, clientName, storeId);
+    if (info.status === 'Envoyé') {
+      var dt = '';
+      if (info.sent_at) {
+        var d = new Date(info.sent_at);
+        if (!isNaN(d.getTime())) {
+          dt =
+            ' (' +
+            String(d.getDate()).padStart(2, '0') +
+            '/' +
+            String(d.getMonth() + 1).padStart(2, '0') +
+            ' ' +
+            String(d.getHours()).padStart(2, '0') +
+            ':' +
+            String(d.getMinutes()).padStart(2, '0') +
+            (info.channel ? ' · ' + info.channel : '') +
+            ')';
+        }
+      }
+      return (
+        '<span class="status-badge status-badge--livree" title="Rappel envoyé"><span class="status-badge__dot" aria-hidden="true"></span>Rappel : Envoyé' +
+        escapeHtml(dt) +
+        '</span>'
+      );
+    }
+    if (info.status === 'À envoyer') {
+      return '<span class="status-badge status-badge--avance"><span class="status-badge__dot" aria-hidden="true"></span>Rappel : À envoyer</span>';
+    }
+    if (info.status === 'Planifié') {
+      return '<span class="status-badge status-badge--atelier"><span class="status-badge__dot" aria-hidden="true"></span>Rappel : Planifié</span>';
+    }
+    return '<span class="status-badge status-badge--prete">Rappel : Non envoyé</span>';
+  }
+
+  function renderSenderBarHtml(storeId, prefix) {
+    var s = getStoreSenderState(storeId);
+    return (
+      '<div class="sender-mini-bar" id="' +
+      escapeHtml(prefix) +
+      '-sender-bar">' +
+      '<div class="sender-mini-bar__group">' +
+      '<label for="' +
+      escapeHtml(prefix) +
+      '-sender-phone" class="shell-card__meta-label" style="margin:0;">N° Opticien (' +
+      escapeHtml(s.storeKey) +
+      ') :</label>' +
+      '<input type="tel" id="' +
+      escapeHtml(prefix) +
+      '-sender-phone" class="clients-toolbar__search" style="width:165px;" placeholder="+2126XXXXXXXX" value="' +
+      escapeHtml(s.storePhone) +
+      '">' +
+      '<button type="button" class="btn btn--primary btn--sm" id="' +
+      escapeHtml(prefix) +
+      '-save-sender">Enregistrer</button>' +
+      '</div>' +
+      '<div class="sender-mini-bar__group">' +
+      '<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer;">' +
+      '<input type="checkbox" id="' +
+      escapeHtml(prefix) +
+      '-test-mode"' +
+      (s.testMode ? ' checked' : '') +
+      '> Mode test' +
+      '</label>' +
+      '<input type="tel" id="' +
+      escapeHtml(prefix) +
+      '-test-phone" class="clients-toolbar__search" style="width:175px;" placeholder="Mon N° test (+2126...)" value="' +
+      escapeHtml(s.testPhone) +
+      '"' +
+      (!s.testMode ? ' disabled' : '') +
+      '>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function bindSenderBarEvents(container, storeId, prefix, onNotify, onRerender) {
+    var senderState = getStoreSenderState(storeId);
+    var senderInput = container.querySelector('#' + prefix + '-sender-phone');
+    var saveBtn = container.querySelector('#' + prefix + '-save-sender');
+    var testChk = container.querySelector('#' + prefix + '-test-mode');
+    var testInput = container.querySelector('#' + prefix + '-test-phone');
+
+    if (saveBtn && senderInput) {
+      saveBtn.addEventListener('click', function () {
+        var check = cleanPhoneNumber(senderInput.value);
+        if (!check.valid) {
+          if (onNotify) onNotify('Numéro opticien invalide. Format attendu : +2126XXXXXXXX.');
+          senderInput.focus();
+          return;
+        }
+        var cfg = loadSenderConfigAll();
+        cfg.stores = cfg.stores || {};
+        cfg.stores[senderState.storeKey] = check.e164;
+        saveSenderConfigAll(cfg);
+        if (onNotify) onNotify('Numéro opticien enregistré (' + senderState.storeKey + ') : ' + check.e164);
+        if (onRerender) onRerender();
+      });
+    }
+
+    if (testChk) {
+      testChk.addEventListener('change', function () {
+        var cfg = loadSenderConfigAll();
+        cfg.testMode = Boolean(testChk.checked);
+        if (testInput && testInput.value.trim()) {
+          var tp = cleanPhoneNumber(testInput.value);
+          cfg.testPhone = tp.valid ? tp.e164 : testInput.value.trim();
+        }
+        saveSenderConfigAll(cfg);
+        if (onRerender) onRerender();
+      });
+    }
+
+    if (testInput) {
+      testInput.addEventListener('change', function () {
+        var cfg = loadSenderConfigAll();
+        var rawVal = testInput.value.trim();
+        if (!rawVal) {
+          cfg.testPhone = '';
+        } else {
+          var tp = cleanPhoneNumber(rawVal);
+          cfg.testPhone = tp.valid ? tp.e164 : rawVal;
+        }
+        saveSenderConfigAll(cfg);
+      });
+    }
+  }
+
+  function computeStoreAlertCounts(storeId) {
+    var fb = window.OPTIGEST_FIREBASE;
+    var data = window.OPTIGEST_DATA || {};
+
+    function readCol(colName, fallback) {
+      var list =
+        fb && fb.localDb && fb.localDb.getAll(colName).length > 0
+          ? fb.localDb.getAll(colName)
+          : fallback || [];
+      return list.filter(function (x) {
+        return !storeId || storeId === 'ALL' || !x.store_id || x.store_id === storeId;
+      });
+    }
+
+    var orders = readCol(fb ? fb.COLLECTIONS.ORDERS : 'orders', data.ORDERS);
+    var products = readCol(fb ? fb.COLLECTIONS.PRODUCTS : 'products', data.PRODUCTS);
+    var deliveries = readCol(fb ? fb.COLLECTIONS.DELIVERIES : 'deliveries', data.DELIVERIES);
+    var payments = readCol(fb ? fb.COLLECTIONS.PAYMENTS : 'payments', data.PAYMENTS);
+    var reminders = readCol(fb ? fb.COLLECTIONS.REMINDERS : 'reminders', data.REMINDERS);
+
+    var todayStr = todayYmd();
+
+    var ordersCount = orders.filter(function (o) {
+      return o.status === 'Prête' || o.status === 'Prête en magasin' || o.dueState === 'blocked' || o.is_blocked;
+    }).length;
+
+    var inventoryCount = products.filter(function (p) {
+      return Number(p.stock_qty || 0) <= Number(p.min_stock_threshold || 3);
+    }).length;
+
+    var deliveriesCount = deliveries.filter(function (d) {
+      return d.status === 'Prête' && Boolean(d.quality_checked) && (!d.scheduled_date || d.scheduled_date <= todayStr);
+    }).length;
+
+    var paymentsCount = payments.filter(function (p) {
+      return p.status === 'En retard' || p.status === 'Échéance due';
+    }).length;
+
+    var remindersCount = reminders.filter(function (r) {
+      return r.status === 'À envoyer' || r.status === 'Planifié';
+    }).length;
+
+    var totalAlerts = ordersCount + inventoryCount + deliveriesCount + paymentsCount;
+
+    return {
+      orders: ordersCount,
+      inventory: inventoryCount,
+      deliveries: deliveriesCount,
+      payments: paymentsCount,
+      reminders: remindersCount,
+      'ai-agent': totalAlerts,
+      total: totalAlerts
+    };
+  }
+
   window.OPTIGEST_COMM = {
     cleanPhoneNumber: cleanPhoneNumber,
     isMobileOrTablet: isMobileOrTablet,
@@ -404,6 +708,11 @@
     lookupClientPhone: lookupClientPhone,
     recordSentReminder: recordSentReminder,
     sendWhatsApp: sendWhatsApp,
-    sendSms: sendSms
+    sendSms: sendSms,
+    getReminderStatusInfo: getReminderStatusInfo,
+    renderReminderBadgeHtml: renderReminderBadgeHtml,
+    renderSenderBarHtml: renderSenderBarHtml,
+    bindSenderBarEvents: bindSenderBarEvents,
+    computeStoreAlertCounts: computeStoreAlertCounts
   };
 })();
