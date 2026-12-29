@@ -1011,55 +1011,97 @@
           return;
         }
         if (localState.isListening && localState.recognition) {
-          localState.recognition.stop();
+          localState.wantListening = false;
           localState.isListening = false;
-          renderAiAgentPage(container, state, handlers);
+          try { localState.recognition.stop(); } catch (_e) {}
+          micBtn.classList.remove('is-listening');
+          micBtn.textContent = 'Micro';
           return;
         }
-        try {
-          var rec = new SpeechRec();
-          rec.lang = localState.micLang || 'fr-FR';
-          rec.interimResults = true;
-          rec.continuous = false;
-          var baseText = localState.draftText ? localState.draftText.trim() + ' ' : '';
 
-          rec.onstart = function () {
-            localState.isListening = true;
-            localState.micNotice = '';
-            renderAiAgentPage(container, state, handlers);
-          };
+        var committedText = localState.draftText ? localState.draftText.trim() : '';
+        localState.wantListening = true;
+        localState.micNotice = '';
 
-          rec.onresult = function (event) {
-            var transcript = '';
-            for (var i = 0; i < event.results.length; i++) {
-              transcript += event.results[i][0].transcript;
-            }
-            localState.draftText = baseText + transcript;
-            var el = document.getElementById('ai-prompt-input');
-            if (el) el.value = localState.draftText;
-          };
+        function startAgentRec() {
+          if (!localState.wantListening) return;
+          try {
+            var rec = new SpeechRec();
+            rec.lang = localState.micLang || 'fr-FR';
+            rec.interimResults = true;
+            rec.continuous = true;
+            rec.maxAlternatives = 1;
 
-          rec.onerror = function (ev) {
+            rec.onstart = function () {
+              localState.isListening = true;
+              var curBtn = document.getElementById('ai-mic-btn');
+              if (curBtn) {
+                curBtn.classList.add('is-listening');
+                curBtn.textContent = 'Stop micro';
+              }
+            };
+
+            rec.onresult = function (event) {
+              var interim = '';
+              for (var i = event.resultIndex; i < event.results.length; i++) {
+                var seg = String(event.results[i][0].transcript || '').trim();
+                if (!seg) continue;
+                if (event.results[i].isFinal) {
+                  committedText = committedText ? committedText + '\n' + seg : seg;
+                } else {
+                  interim = interim ? interim + ' ' + seg : seg;
+                }
+              }
+              localState.draftText = interim
+                ? (committedText ? committedText + '\n' + interim : interim)
+                : committedText;
+              var el = document.getElementById('ai-prompt-input');
+              if (el) {
+                el.value = localState.draftText;
+                el.scrollTop = el.scrollHeight;
+              }
+            };
+
+            rec.onerror = function (ev) {
+              var errCode = ev && ev.error ? ev.error : '';
+              if (errCode === 'no-speech' || errCode === 'aborted') {
+                return;
+              }
+              localState.wantListening = false;
+              localState.isListening = false;
+              localState.micNotice =
+                errCode === 'not-allowed' || errCode === 'service-not-allowed'
+                  ? 'Accès au microphone refusé. Autorisez le micro dans les paramètres du navigateur.'
+                  : 'Erreur dictée vocale (' + (errCode || 'inconnue') + ').';
+              renderAiAgentPage(container, state, handlers);
+            };
+
+            rec.onend = function () {
+              if (localState.wantListening) {
+                window.setTimeout(function () {
+                  if (localState.wantListening) startAgentRec();
+                }, 120);
+                return;
+              }
+              localState.isListening = false;
+              var curBtn = document.getElementById('ai-mic-btn');
+              if (curBtn) {
+                curBtn.classList.remove('is-listening');
+                curBtn.textContent = 'Micro';
+              }
+            };
+
+            localState.recognition = rec;
+            rec.start();
+          } catch (_err) {
+            localState.wantListening = false;
             localState.isListening = false;
-            localState.micNotice =
-              ev && ev.error === 'not-allowed'
-                ? 'Accès au microphone refusé. Autorisez le micro dans les paramètres du navigateur.'
-                : 'Erreur dictée vocale (' + ((ev && ev.error) || 'inconnue') + ').';
+            localState.micNotice = 'Impossible de démarrer la dictée vocale sur cet appareil.';
             renderAiAgentPage(container, state, handlers);
-          };
-
-          rec.onend = function () {
-            localState.isListening = false;
-            renderAiAgentPage(container, state, handlers);
-          };
-
-          localState.recognition = rec;
-          rec.start();
-        } catch (_err) {
-          localState.isListening = false;
-          localState.micNotice = 'Impossible de démarrer la dictée vocale sur cet appareil.';
-          renderAiAgentPage(container, state, handlers);
+          }
         }
+
+        startAgentRec();
       });
     }
 
