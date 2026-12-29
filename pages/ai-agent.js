@@ -1043,19 +1043,22 @@
 
             rec.onresult = function (event) {
               var interim = '';
+              function normalizeVoiceNewlines(txt) {
+                return String(txt || '')
+                  .replace(/(?:^|\s)(?:aller\s+|retour\s+|passe\s+|passer\s+)?[àa]\s+la\s+(?:ligne|libne|line)[.,;:!?]*(?=\s|$)/gi, '\n')
+                  .replace(/(?:^|\s)nouvelle\s+ligne[.,;:!?]*(?=\s|$)/gi, '\n')
+                  .replace(/[ \t]*\n[ \t]*/g, '\n')
+                  .replace(/^[ \t]+/, '');
+              }
               function appendSpoken(base, segText) {
-                var formatted = String(segText || '')
-                  .replace(/\s*\b(à|a)\s+la\s+ligne\b\s*/gi, '\n')
-                  .replace(/\s*\bnouvelle\s+ligne\b\s*/gi, '\n')
-                  .replace(/[ \t]+\n/g, '\n')
-                  .replace(/\n[ \t]+/g, '\n')
-                  .trim();
-                if (!formatted) return base;
-                if (!base) return formatted;
-                if (base.slice(-1) === '\n' || formatted.charAt(0) === '\n') {
-                  return base + formatted;
-                }
-                return base + ' ' + formatted;
+                var cleanSeg = String(segText || '').replace(/^[ \t]+|[ \t]+$/g, '');
+                if (!cleanSeg) return base;
+                var joined = !base
+                  ? cleanSeg
+                  : base.slice(-1) === '\n'
+                  ? base + cleanSeg
+                  : base + ' ' + cleanSeg;
+                return normalizeVoiceNewlines(joined);
               }
               for (var i = event.resultIndex; i < event.results.length; i++) {
                 var seg = String(event.results[i][0].transcript || '').trim();

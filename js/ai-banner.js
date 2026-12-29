@@ -412,10 +412,81 @@
       });
     }
 
+    function parseDictatedLinesLocally(rawText) {
+      var res = {
+        last_name: '',
+        first_name: '',
+        phone: '',
+        email: '',
+        address: '',
+        insurance: '',
+        activities: [],
+        od_sphere: '',
+        od_cylinder: '',
+        od_axis: '',
+        od_addition: '',
+        og_sphere: '',
+        og_cylinder: '',
+        og_axis: '',
+        og_addition: ''
+      };
+      var lines = String(rawText || '').split(/\r?\n/);
+      lines.forEach(function (line) {
+        var clean = line.trim();
+        if (!clean) return;
+        var lower = clean.toLowerCase();
+        var m;
+        if ((m = clean.match(/^(?:nom(?:\s+de\s+famille)?)\s*[:\-]?\s+(.+)$/i))) {
+          res.last_name = m[1].trim();
+        } else if ((m = clean.match(/^(?:pr[ée]nom)\s*[:\-]?\s+(.+)$/i))) {
+          res.first_name = m[1].trim();
+        } else if ((m = clean.match(/^(?:t[ée]l[ée]phone|t[ée]l|gsm|num[ée]ro(?:\s+de\s+t[ée]l[ée]phone)?)\s*[:\-]?\s+(.+)$/i))) {
+          res.phone = m[1].trim();
+        } else if ((m = clean.match(/^(?:e-?mail|mail|courriel)\s*[:\-]?\s+(.+)$/i))) {
+          res.email = m[1].trim();
+        } else if ((m = clean.match(/^(?:adresse)\s*[:\-]?\s+(.+)$/i))) {
+          res.address = m[1].trim();
+        } else if ((m = clean.match(/^(?:mutuelle|assurance)\s*[:\-]?\s+(.+)$/i))) {
+          res.insurance = m[1].trim();
+        } else if (/^(?:activit[ée]s?)\b/i.test(lower)) {
+          ['Écrans', 'Lecture', 'Conduite', 'Sport', 'Plein air', 'Conduite de nuit'].forEach(function (act) {
+            if (lower.indexOf(act.toLowerCase()) !== -1) res.activities.push(act);
+          });
+        } else if (/^(?:od|[oœ]il\s+droit)\b/i.test(lower)) {
+          var numsOd = clean.match(/[+-]?\d+(?:[.,]\d+)?/g) || [];
+          if (numsOd[0]) res.od_sphere = numsOd[0].replace(',', '.');
+          if (numsOd[1]) res.od_cylinder = numsOd[1].replace(',', '.');
+          if (numsOd[2]) res.od_axis = numsOd[2].replace(',', '.');
+          if (numsOd[3]) res.od_addition = numsOd[3].replace(',', '.');
+        } else if (/^(?:og|[oœ]il\s+gauche)\b/i.test(lower)) {
+          var numsOg = clean.match(/[+-]?\d+(?:[.,]\d+)?/g) || [];
+          if (numsOg[0]) res.og_sphere = numsOg[0].replace(',', '.');
+          if (numsOg[1]) res.og_cylinder = numsOg[1].replace(',', '.');
+          if (numsOg[2]) res.og_axis = numsOg[2].replace(',', '.');
+          if (numsOg[3]) res.og_addition = numsOg[3].replace(',', '.');
+        }
+      });
+      return res;
+    }
+
     function runAction(mode) {
       var settings = loadSettings();
       st.lastAction = mode;
       if (!settings.apiKey || !settings.apiKey.trim()) {
+        if (mode === 'prefill') {
+          var rawPrefill = st.promptText.trim();
+          if (!rawPrefill) {
+            st.errorText = 'Saisissez ou dictez d’abord les informations du client dans le champ texte.';
+            rerender();
+            return;
+          }
+          st.collapsed = false;
+          st.errorText = '';
+          st.prefillPreview = parseDictatedLinesLocally(rawPrefill);
+          st.replyText = '';
+          rerender();
+          return;
+        }
         st.collapsed = false;
         st.errorText = 'Clé API Gemini requise. Configurez-la dans « Agent Opticien IA → Paramètres IA ».';
         rerender();
@@ -589,19 +660,22 @@
 
             rec.onresult = function (ev) {
               var interim = '';
+              function normalizeVoiceNewlines(txt) {
+                return String(txt || '')
+                  .replace(/(?:^|\s)(?:aller\s+|retour\s+|passe\s+|passer\s+)?[àa]\s+la\s+(?:ligne|libne|line)[.,;:!?]*(?=\s|$)/gi, '\n')
+                  .replace(/(?:^|\s)nouvelle\s+ligne[.,;:!?]*(?=\s|$)/gi, '\n')
+                  .replace(/[ \t]*\n[ \t]*/g, '\n')
+                  .replace(/^[ \t]+/, '');
+              }
               function appendSpoken(base, segText) {
-                var formatted = String(segText || '')
-                  .replace(/\s*\b(à|a)\s+la\s+ligne\b\s*/gi, '\n')
-                  .replace(/\s*\bnouvelle\s+ligne\b\s*/gi, '\n')
-                  .replace(/[ \t]+\n/g, '\n')
-                  .replace(/\n[ \t]+/g, '\n')
-                  .trim();
-                if (!formatted) return base;
-                if (!base) return formatted;
-                if (base.slice(-1) === '\n' || formatted.charAt(0) === '\n') {
-                  return base + formatted;
-                }
-                return base + ' ' + formatted;
+                var cleanSeg = String(segText || '').replace(/^[ \t]+|[ \t]+$/g, '');
+                if (!cleanSeg) return base;
+                var joined = !base
+                  ? cleanSeg
+                  : base.slice(-1) === '\n'
+                  ? base + cleanSeg
+                  : base + ' ' + cleanSeg;
+                return normalizeVoiceNewlines(joined);
               }
               for (var i = ev.resultIndex; i < ev.results.length; i++) {
                 var seg = String(ev.results[i][0].transcript || '').trim();
