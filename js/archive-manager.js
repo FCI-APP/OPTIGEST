@@ -2,11 +2,11 @@
    OPTIGEST v3.0 — Système d'Archivage 100 % TEXTE Hiérarchique (Modèle FCI / GA)
    - Séparé des données actives dans Cloud Firestore :
        archives/{storeId}/{YYYY}/{MM}/{DD}/{module}_{recordId}
-   - Export JSON quotidien structuré pour dépôt GitHub privé séparé
-     (FCI-APP/OPTIGEST-Archives) :
-       {storeId}/{YYYY}/{MM}/{DD}/{module}.json
+   - Stockage automatique dans le dossier archives/ du dépôt GitHub privé
+     (FCI-APP/OPTIGEST-Archives) via GitHub REST Contents API :
+       archives/{storeId}/{YYYY}/{MM}/{DD}/{module}.json
    - 100 % TEXTE (JSON léger uniquement) : zéro PDF, zéro image base64,
-     zéro fichier binaire, zéro clé API ou jeton privé.
+     zéro fichier binaire, zéro clé API ou jeton privé dans le code poussé.
    - Isolation stricte : chaque lecture/écriture inclut obligatoirement storeId.
    ========================================================================== */
 
@@ -14,6 +14,19 @@
   'use strict';
 
   var LOCAL_ARCHIVE_KEY = 'optigest_archives_text_v1';
+  var GITHUB_SETTINGS_SESSION_KEY = 'optigest_gh_archive_session_v1';
+  var GITHUB_SETTINGS_LOCAL_KEY = 'optigest_gh_archive_local_v1';
+  var GITHUB_SYNC_LOG_KEY = 'optigest_gh_archive_log_v1';
+
+  var DEFAULT_GH_CONFIG = {
+    repo: 'FCI-APP/OPTIGEST-Archives',
+    branch: 'main',
+    folder: 'archives',
+    autoPush: true,
+    token: '',
+    rememberLocal: false
+  };
+
   var ARCHIVE_MODULES = ['prescriptions', 'orders', 'inventory', 'deliveries', 'payments'];
 
   var COLLECTION_TO_MODULE = {
@@ -52,6 +65,15 @@
 
   var activeDayUnsubscribe = null;
   var remoteDayCache = {};
+  var ghPendingTimers = {};
+  var ghPushQueue = Promise.resolve();
+  var ghRuntimeState = {
+    busy: false,
+    lastStatus: 'idle', // 'idle' | 'syncing' | 'synced' | 'error' | 'no-token'
+    lastMessage: '',
+    lastUrl: '',
+    lastSyncedAt: ''
+  };
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -124,6 +146,19 @@
       .replace(/[^A-Za-z0-9_-]/g, '_');
   }
 
+  // Encodage Base64 compatible UTF-8 (accents français, arabe/darija)
+  function utf8ToBase64(str) {
+    if (typeof TextEncoder !== 'undefined') {
+      var bytes = new TextEncoder().encode(str);
+      var binary = '';
+      for (var i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+
   // Supprime toute image base64, PDF, donnée binaire ou secret pour garantir 100 % TEXTE JSON
   function stripBinaryAndMedia(value) {
     if (value === undefined) {
@@ -139,7 +174,6 @@
       return value;
     }
     if (typeof value === 'string') {
-      // Bloquer tout contenu binaire data:image, data:application/pdf, base64 lourd
       if (/^data:(image|application\/pdf|application\/octet-stream|audio|video)/i.test(value)) {
         return '[OMIS_BINAIRE_NON_ARCHIVE]';
       }
@@ -160,7 +194,6 @@
         if (SENSITIVE_OR_BINARY_KEYS[key]) {
           return;
         }
-        // Remplacer la signature canvas base64 par un simple indicateur booléen texte
         if (key === 'signature_data') {
           if (value[key]) {
             out.signature_present = true;
@@ -177,6 +210,141 @@
     return String(value);
   }
 
+  // ==========================================================================
+  // CONFIGURATION GITHUB ARCHIVES (STOCKAGE STRICTEMENT LOCAL / SESSION)
+  // ==========================================================================
+
+  function normalizeFolderPrefix(folder) {
+    return String(folder == null ? 'archives' : folder)
+      .trim()
+      .replace(/^\/+|\/+$/g, '');
+  }
+
+  function loadGitHubConfig() {
+    var cfg = Object.assign({}, DEFAULT_GH_CONFIG);
+    try {
+      var localRaw = window.localStorage.getItem(GITHUB_SETTINGS_LOCAL_KEY);
+      if (localRaw) {
+        var pl = JSON.parse(localRaw);
+        if (pl && typeof pl === 'object') {
+          cfg.repo = String(pl.repo || DEFAULT_GH_CONFIG.repo).trim();
+          cfg.branch = String(pl.branch || DEFAULT_GH_CONFIG.branch).trim();
+          cfg.folder = normalizeFolderPrefix(pl.folder != null ? pl.folder : DEFAULT_GH_CONFIG.folder);
+          cfg.autoPush = pl.autoPush !== false;
+          cfg.rememberLocal = Boolean(pl.rememberLocal);
+          if (pl.rememberLocal && pl.token) {
+            cfg.token = String(pl.token).trim();
+          }
+        }
+      }
+    } catch (e) {}
+
+    try {
+      var sessRaw = window.sessionStorage.getItem(GITHUB_SETTINGS_SESSION_KEY);
+      if (sessRaw) {
+        var ps = JSON.parse(sessRaw);
+        if (ps && typeof ps === 'object') {
+          if (ps.repo) cfg.repo = String(ps.repo).trim();
+          if (ps.branch) cfg.branch = String(ps.branch).trim();
+          if (ps.folder != null) cfg.folder = normalizeFolderPrefix(ps.folder);
+          if (typeof ps.autoPush === 'boolean') cfg.autoPush = ps.autoPush;
+          if (ps.token) cfg.token = String(ps.token).trim();
+        }
+      }
+    } catch (e2) {}
+
+    return cfg;
+  }
+
+  function saveGitHubConfig(next) {
+    var current = loadGitHubConfig();
+    var merged = {
+      repo: String((next && next.repo) || current.repo || DEFAULT_GH_CONFIG.repo).trim(),
+      branch: String((next && next.branch) || current.branch || DEFAULT_GH_CONFIG.branch).trim(),
+      folder: normalizeFolderPrefix(
+        next && next.folder != null ? next.folder : current.folder
+      ),
+      autoPush: next && typeof next.autoPush === 'boolean' ? next.autoPush : current.autoPush,
+      rememberLocal:
+        next && typeof next.rememberLocal === 'boolean' ? next.rememberLocal : current.rememberLocal,
+      token:
+        next && typeof next.token === 'string' ? next.token.trim() : current.token
+    };
+
+    try {
+      window.sessionStorage.setItem(
+        GITHUB_SETTINGS_SESSION_KEY,
+        JSON.stringify({
+          repo: merged.repo,
+          branch: merged.branch,
+          folder: merged.folder,
+          autoPush: merged.autoPush,
+          token: merged.token
+        })
+      );
+    } catch (e) {}
+
+    try {
+      window.localStorage.setItem(
+        GITHUB_SETTINGS_LOCAL_KEY,
+        JSON.stringify({
+          repo: merged.repo,
+          branch: merged.branch,
+          folder: merged.folder,
+          autoPush: merged.autoPush,
+          rememberLocal: merged.rememberLocal,
+          token: merged.rememberLocal ? merged.token : ''
+        })
+      );
+    } catch (e2) {}
+
+    return merged;
+  }
+
+  function readGitHubSyncLog() {
+    try {
+      var raw = window.localStorage.getItem(GITHUB_SYNC_LOG_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeGitHubSyncLog(map) {
+    try {
+      window.localStorage.setItem(GITHUB_SYNC_LOG_KEY, JSON.stringify(map || {}));
+    } catch (e) {}
+  }
+
+  function emitGitHubStatus(detail) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('optigest:github-archive-status', {
+          detail: Object.assign({}, ghRuntimeState, detail || {})
+        })
+      );
+    } catch (e) {}
+  }
+
+  function getGitHubRuntimeState() {
+    return Object.assign({}, ghRuntimeState);
+  }
+
+  function buildGitHubFilePath(storeId, ymdOrParts, moduleName, customFolder) {
+    var cfg = loadGitHubConfig();
+    var prefix = normalizeFolderPrefix(customFolder != null ? customFolder : cfg.folder);
+    var safeStore = resolveConcreteStoreId(storeId, null);
+    var parts = typeof ymdOrParts === 'object' && ymdOrParts.yyyy ? ymdOrParts : parseYmdParts(ymdOrParts);
+    var safeMod = normalizeModuleName(moduleName) || 'prescriptions';
+    var rel = safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/' + safeMod + '.json';
+    return prefix ? prefix + '/' + rel : rel;
+  }
+
+  // ==========================================================================
+  // STOCKAGE LOCAL & FIRESTORE HIÉRARCHIQUE (archives/{storeId}/{YYYY}/{MM}/{DD})
+  // ==========================================================================
+
   function readLocalArchiveMap() {
     try {
       var raw = window.localStorage.getItem(LOCAL_ARCHIVE_KEY);
@@ -189,7 +357,6 @@
 
   function writeLocalArchiveMap(map) {
     try {
-      // Limiter le miroir local aux 500 archives les plus récentes (Firestore garde l'historique complet)
       var keys = Object.keys(map || {});
       if (keys.length > 500) {
         keys.sort(function (a, b) {
@@ -204,9 +371,7 @@
         map = trimmed;
       }
       window.localStorage.setItem(LOCAL_ARCHIVE_KEY, JSON.stringify(map || {}));
-    } catch (e) {
-      // Ignore quota errors
-    }
+    } catch (e) {}
   }
 
   function buildArchivePaths(storeId, ymdOrParts, moduleName, recordId) {
@@ -225,7 +390,7 @@
       recordId: safeRecId,
       docId: docId,
       firestorePath: 'archives/' + safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/' + docId,
-      githubFilePath: safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/' + safeMod + '.json'
+      githubFilePath: buildGitHubFilePath(safeStore, parts, safeMod)
     };
   }
 
@@ -254,7 +419,7 @@
       month: parts.mm,
       day: parts.dd,
       archived_at: new Date().toISOString(),
-      app_version: window.OPTIGEST_APP_VERSION || '20261230-43',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-44',
       data: cleanData
     };
   }
@@ -262,13 +427,332 @@
   function emitArchiveUpdated(detail) {
     try {
       window.dispatchEvent(new CustomEvent('optigest:archive-updated', { detail: detail || {} }));
-    } catch (e) {
-      // Ignore
-    }
+    } catch (e) {}
   }
 
-  // Enregistrement immédiat 100 % texte dans Firestore :
-  // archives/{storeId}/{YYYY}/{MM}/{DD}/{module}_{recordId}
+  // ==========================================================================
+  // SYNCHRONISATION AUTOMATIQUE VERS LE DOSSIER ARCHIVES GITHUB (API REST)
+  // ==========================================================================
+
+  function pushSingleModuleToGitHubNow(storeId, ymd, moduleName, retryCount) {
+    var attempt = retryCount || 0;
+    var cfg = loadGitHubConfig();
+    if (!cfg.token) {
+      ghRuntimeState.lastStatus = 'no-token';
+      ghRuntimeState.lastMessage = 'Jeton GitHub non renseigné (stockage local uniquement).';
+      emitGitHubStatus();
+      return Promise.resolve({ ok: false, reason: 'no-token' });
+    }
+    if (!/^[^/\s]+\/[^/\s]+$/.test(cfg.repo)) {
+      return Promise.resolve({ ok: false, error: 'Format dépôt invalide (attendu : propriétaire/dépôt).' });
+    }
+
+    var safeStore = resolveConcreteStoreId(storeId, null);
+    var parts = parseYmdParts(ymd);
+    var safeMod = normalizeModuleName(moduleName) || 'prescriptions';
+    var ghPath = buildGitHubFilePath(safeStore, parts, safeMod, cfg.folder);
+    var bundle = buildDailyExportStructure(safeStore, parts.ymd);
+    var fileObj = bundle.files[ghPath] || bundle.files[safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/' + safeMod + '.json'];
+
+    if (!fileObj) {
+      return Promise.resolve({ ok: false, error: 'Structure JSON introuvable.' });
+    }
+
+    var encodedPath = ghPath
+      .split('/')
+      .map(function (seg) {
+        return encodeURIComponent(seg);
+      })
+      .join('/');
+    var apiBase = 'https://api.github.com/repos/' + cfg.repo + '/contents/' + encodedPath;
+    var headers = {
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + cfg.token,
+      'Content-Type': 'application/json'
+    };
+
+    ghRuntimeState.busy = true;
+    ghRuntimeState.lastStatus = 'syncing';
+    ghRuntimeState.lastMessage = 'Envoi vers GitHub : ' + ghPath + '...';
+    emitGitHubStatus({ path: ghPath });
+
+    // 1. Récupérer le SHA existant si le fichier existe déjà sur GitHub
+    return fetch(apiBase + '?ref=' + encodeURIComponent(cfg.branch) + '&t=' + Date.now(), {
+      method: 'GET',
+      headers: headers,
+      cache: 'no-store'
+    })
+      .then(function (getRes) {
+        if (getRes.status === 200) {
+          return getRes.json().then(function (meta) {
+            return meta && meta.sha ? meta.sha : null;
+          });
+        }
+        if (getRes.status === 404) {
+          return null;
+        }
+        return getRes.json().catch(function () { return {}; }).then(function (errBody) {
+          var msg = (errBody && errBody.message) || 'Erreur GitHub HTTP ' + getRes.status;
+          throw new Error(msg);
+        });
+      })
+      .then(function (existingSha) {
+        var jsonText = JSON.stringify(fileObj, null, 2) + '\n';
+        var body = {
+          message:
+            'archive(' +
+            safeStore +
+            '): ' +
+            parts.ymd +
+            ' ' +
+            safeMod +
+            ' (' +
+            fileObj.count +
+            ' fiche(s))',
+          content: utf8ToBase64(jsonText),
+          branch: cfg.branch
+        };
+        if (existingSha) {
+          body.sha = existingSha;
+        }
+
+        return fetch(apiBase, {
+          method: 'PUT',
+          headers: headers,
+          body: JSON.stringify(body)
+        }).then(function (putRes) {
+          if (putRes.status === 409 && attempt < 1) {
+            // Conflit concurrent (PC + téléphone simultanés) : nouvel essai immédiat
+            return pushSingleModuleToGitHubNow(safeStore, parts.ymd, safeMod, attempt + 1);
+          }
+          if (!putRes.ok) {
+            return putRes.json().catch(function () { return {}; }).then(function (errBody) {
+              var msg = (errBody && errBody.message) || 'Erreur écriture GitHub HTTP ' + putRes.status;
+              throw new Error(msg);
+            });
+          }
+          return putRes.json().then(function (data) {
+            var htmlUrl =
+              (data && data.content && data.content.html_url) ||
+              'https://github.com/' + cfg.repo + '/blob/' + cfg.branch + '/' + ghPath;
+            var syncedAt = new Date().toISOString();
+
+            var log = readGitHubSyncLog();
+            log[ghPath] = {
+              status: 'synced',
+              repo: cfg.repo,
+              branch: cfg.branch,
+              path: ghPath,
+              count: fileObj.count,
+              synced_at: syncedAt,
+              html_url: htmlUrl
+            };
+            writeGitHubSyncLog(log);
+
+            ghRuntimeState.busy = false;
+            ghRuntimeState.lastStatus = 'synced';
+            ghRuntimeState.lastSyncedAt = syncedAt;
+            ghRuntimeState.lastUrl = htmlUrl;
+            ghRuntimeState.lastMessage = 'Stocké sur GitHub : ' + ghPath;
+            emitGitHubStatus({ path: ghPath, htmlUrl: htmlUrl, count: fileObj.count });
+
+            return {
+              ok: true,
+              path: ghPath,
+              htmlUrl: htmlUrl,
+              count: fileObj.count,
+              syncedAt: syncedAt
+            };
+          });
+        });
+      })
+      .catch(function (err) {
+        var msg = (err && err.message) || 'Échec de synchronisation GitHub.';
+        ghRuntimeState.busy = false;
+        ghRuntimeState.lastStatus = 'error';
+        ghRuntimeState.lastMessage = msg;
+        emitGitHubStatus({ path: ghPath, error: msg });
+        return { ok: false, path: ghPath, error: msg };
+      });
+  }
+
+  function enqueueGitHubPush(storeId, ymd, moduleName) {
+    var resultPromise = ghPushQueue.then(function () {
+      return pushSingleModuleToGitHubNow(storeId, ymd, moduleName, 0);
+    });
+    ghPushQueue = resultPromise.catch(function () {});
+    return resultPromise;
+  }
+
+  function scheduleGitHubAutoSync(storeId, ymd, moduleName) {
+    var cfg = loadGitHubConfig();
+    if (!cfg.autoPush || !cfg.token) {
+      return;
+    }
+    var safeStore = resolveConcreteStoreId(storeId, null);
+    var parts = parseYmdParts(ymd);
+    var safeMod = normalizeModuleName(moduleName);
+    if (!safeMod) {
+      return;
+    }
+    var key = safeStore + '|' + parts.ymd + '|' + safeMod;
+    if (ghPendingTimers[key]) {
+      window.clearTimeout(ghPendingTimers[key]);
+    }
+    ghPendingTimers[key] = window.setTimeout(function () {
+      delete ghPendingTimers[key];
+      enqueueGitHubPush(safeStore, parts.ymd, safeMod);
+    }, 900);
+  }
+
+  function testGitHubConnection() {
+    var cfg = loadGitHubConfig();
+    if (!cfg.token) {
+      return Promise.resolve({ ok: false, error: 'Veuillez saisir un jeton GitHub (PAT).' });
+    }
+    if (!/^[^/\s]+\/[^/\s]+$/.test(cfg.repo)) {
+      return Promise.resolve({ ok: false, error: 'Dépôt invalide (format attendu : FCI-APP/OPTIGEST-Archives).' });
+    }
+    return fetch('https://api.github.com/repos/' + cfg.repo, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: 'Bearer ' + cfg.token
+      },
+      cache: 'no-store'
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (!res.ok) {
+            return { ok: false, error: (body && body.message) || 'Accès refusé (HTTP ' + res.status + ').' };
+          }
+          return {
+            ok: true,
+            fullName: body.full_name || cfg.repo,
+            isPrivate: Boolean(body.private),
+            defaultBranch: body.default_branch || cfg.branch,
+            canPush: Boolean(!body.permissions || body.permissions.push !== false)
+          };
+        });
+      })
+      .catch(function (err) {
+        return { ok: false, error: (err && err.message) || 'Erreur réseau vers api.github.com.' };
+      });
+  }
+
+  // Envoie tous les modules non vides d'une journée donnée vers GitHub
+  function syncDayToGitHub(storeId, ymd) {
+    var cfg = loadGitHubConfig();
+    if (!cfg.token) {
+      return Promise.resolve({ ok: false, error: 'Configurez votre jeton GitHub local dans la section ci-dessus.' });
+    }
+    var safeStore = resolveConcreteStoreId(storeId, null);
+    var parts = parseYmdParts(ymd);
+    var bundle = buildDailyExportStructure(safeStore, parts.ymd);
+    var modulesToPush = ARCHIVE_MODULES.filter(function (mod) {
+      var ghPath = buildGitHubFilePath(safeStore, parts, mod, cfg.folder);
+      var f = bundle.files[ghPath];
+      return f && f.count > 0;
+    });
+
+    if (modulesToPush.length === 0) {
+      // S'il n'y a aucune fiche pour ce jour, pousser tout de même prescriptions.json si demandé ?
+      // Non : informer proprement qu'aucune fiche n'est présente sur ce jour.
+      return Promise.resolve({ ok: true, pushed: 0, errors: [], message: 'Aucune archive à envoyer pour cette date.' });
+    }
+
+    var results = [];
+    var chain = Promise.resolve();
+    modulesToPush.forEach(function (mod) {
+      chain = chain.then(function () {
+        return enqueueGitHubPush(safeStore, parts.ymd, mod).then(function (r) {
+          results.push(r);
+        });
+      });
+    });
+
+    return chain.then(function () {
+      var okCount = results.filter(function (r) { return r && r.ok; }).length;
+      var errors = results.filter(function (r) { return !r || !r.ok; }).map(function (r) { return (r && r.error) || 'Erreur'; });
+      return {
+        ok: errors.length === 0,
+        pushed: okCount,
+        total: modulesToPush.length,
+        errors: errors
+      };
+    });
+  }
+
+  // Envoie TOUTES les archives présentes dans BDD (toutes dates confondues) pour le magasin actif
+  function syncAllBddArchivesToGitHub(storeId) {
+    var cfg = loadGitHubConfig();
+    if (!cfg.token) {
+      return Promise.resolve({ ok: false, error: 'Configurez votre jeton GitHub local avant la synchronisation.' });
+    }
+    var safeStore = resolveConcreteStoreId(storeId, null);
+    var dayModPairs = {};
+
+    // 1. Depuis les archives locales
+    var localMap = readLocalArchiveMap();
+    Object.keys(localMap).forEach(function (k) {
+      var entry = localMap[k];
+      if (entry && entry.store_id === safeStore && entry.operation_date && entry.module) {
+        dayModPairs[entry.operation_date + '|' + entry.module] = { ymd: entry.operation_date, mod: entry.module };
+      }
+    });
+
+    // 2. Depuis les 5 collections actives du magasin (BDD complète)
+    var fb = window.OPTIGEST_FIREBASE;
+    if (fb && fb.localDb) {
+      ARCHIVE_MODULES.forEach(function (mod) {
+        var col = MODULE_TO_COLLECTION[mod];
+        var records = fb.localDb.getAll(col) || [];
+        records.forEach(function (rec) {
+          if (!rec || rec._deleted === true || rec.store_id !== safeStore) {
+            return;
+          }
+          var recParts = extractOperationDateParts(rec);
+          dayModPairs[recParts.ymd + '|' + mod] = { ymd: recParts.ymd, mod: mod };
+        });
+      });
+    }
+
+    var jobs = Object.keys(dayModPairs)
+      .sort()
+      .map(function (k) {
+        return dayModPairs[k];
+      });
+
+    if (jobs.length === 0) {
+      return Promise.resolve({ ok: true, pushed: 0, total: 0, errors: [] });
+    }
+
+    var results = [];
+    var chain = Promise.resolve();
+    jobs.forEach(function (job) {
+      chain = chain.then(function () {
+        return enqueueGitHubPush(safeStore, job.ymd, job.mod).then(function (r) {
+          results.push(r);
+        });
+      });
+    });
+
+    return chain.then(function () {
+      var okCount = results.filter(function (r) { return r && r.ok; }).length;
+      var errors = results.filter(function (r) { return !r || !r.ok; }).map(function (r) { return (r && r.error) || 'Erreur'; });
+      return {
+        ok: errors.length === 0,
+        pushed: okCount,
+        total: jobs.length,
+        errors: errors
+      };
+    });
+  }
+
+  // ==========================================================================
+  // ARCHIVAGE AUTOMATIQUE À CHAQUE SAUVEGARDE (FIRESTORE + GITHUB AUTO)
+  // ==========================================================================
+
   function archiveRecord(collectionOrModule, record, options) {
     var opts = options || {};
     var mod = normalizeModuleName(collectionOrModule);
@@ -289,7 +773,7 @@
       return Promise.resolve(null);
     }
 
-    // 1. Miroir local léger immédiat
+    // 1. Miroir local léger immédiat (visible dans Archives & BDD)
     var localMap = readLocalArchiveMap();
     localMap[archiveDoc.archive_path] = archiveDoc;
     writeLocalArchiveMap(localMap);
@@ -301,7 +785,12 @@
       archivePath: archiveDoc.archive_path
     });
 
-    // 2. Écriture Firestore séparée des données actives
+    // 2. Envoi automatique vers le dossier archives/ GitHub (si jeton local configuré)
+    if (opts.skipGitHub !== true) {
+      scheduleGitHubAutoSync(archiveDoc.store_id, archiveDoc.operation_date, archiveDoc.module);
+    }
+
+    // 3. Écriture Firestore séparée des données actives
     var db = fb && typeof fb.getDb === 'function' ? fb.getDb() : null;
     if (!db) {
       return Promise.resolve(archiveDoc);
@@ -319,7 +808,6 @@
         return archiveDoc;
       })
       .catch(function () {
-        // Ne pas bloquer le flux métier si règles Firestore en attente ou hors-ligne
         return archiveDoc;
       });
   }
@@ -366,7 +854,6 @@
 
         remoteDayCache[cacheKey] = list;
 
-        // Mettre à jour le miroir local
         var localMap = readLocalArchiveMap();
         list.forEach(function (entry) {
           if (entry.archive_path) {
@@ -385,9 +872,7 @@
           source: 'firestore-onSnapshot'
         });
       },
-      function () {
-        // Repli silencieux sur le cache local si permission-denied ou hors-ligne
-      }
+      function () {}
     );
 
     return unsubscribeDayArchives;
@@ -400,7 +885,6 @@
     var cacheKey = safeStore + '/' + parts.ymd;
     var byKey = {};
 
-    // 1. Entrées distantes reçues via onSnapshot sur archives/{storeId}/{YYYY}/{MM}/{DD}
     (remoteDayCache[cacheKey] || []).forEach(function (entry) {
       if (entry && entry.store_id === safeStore) {
         var k = entry.archive_path || (entry.module + '_' + entry.record_id);
@@ -408,7 +892,6 @@
       }
     });
 
-    // 2. Entrées du miroir local filtrées strictement par storeId + date
     var localMap = readLocalArchiveMap();
     Object.keys(localMap).forEach(function (k) {
       var entry = localMap[k];
@@ -422,7 +905,6 @@
       }
     });
 
-    // 3. Compléter avec les fiches actives du même storeId et même jour (en JSON 100 % texte)
     var fb = window.OPTIGEST_FIREBASE;
     if (fb && fb.localDb) {
       ARCHIVE_MODULES.forEach(function (mod) {
@@ -461,8 +943,9 @@
     return all;
   }
 
-  // Construit l'arborescence exacte : {storeId}/{YYYY}/{MM}/{DD}/{module}.json
+  // Construit l'arborescence exacte : {folder}/{storeId}/{YYYY}/{MM}/{DD}/{module}.json
   function buildDailyExportStructure(storeId, ymd) {
+    var cfg = loadGitHubConfig();
     var safeStore = resolveConcreteStoreId(storeId, null);
     var parts = parseYmdParts(ymd);
     var entries = getDayArchiveEntries(safeStore, parts.ymd, 'ALL');
@@ -486,9 +969,9 @@
 
     var files = {};
     ARCHIVE_MODULES.forEach(function (mod) {
-      var relPath = safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/' + mod + '.json';
+      var relPath = buildGitHubFilePath(safeStore, parts, mod, cfg.folder);
       files[relPath] = {
-        repository: 'FCI-APP/OPTIGEST-Archives',
+        repository: cfg.repo || 'FCI-APP/OPTIGEST-Archives',
         target_path: relPath,
         firestore_prefix: 'archives/' + safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/',
         format: 'text/json-only',
@@ -501,14 +984,15 @@
       };
     });
 
+    var prefixPart = cfg.folder ? cfg.folder + '/' : '';
     return {
       schema: 'optigest-daily-archive-export-v1',
-      repository: 'FCI-APP/OPTIGEST-Archives',
+      repository: cfg.repo || 'FCI-APP/OPTIGEST-Archives',
       format: 'text/json-only',
-      app_version: window.OPTIGEST_APP_VERSION || '20261230-43',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-44',
       store_id: safeStore,
       date: parts.ymd,
-      hierarchy: safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/{module}.json',
+      hierarchy: prefixPart + safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/{module}.json',
       exported_at: new Date().toISOString(),
       total_records: entries.length,
       files: files
@@ -545,11 +1029,12 @@
   }
 
   function exportSingleModuleArchive(storeId, ymd, moduleName) {
+    var cfg = loadGitHubConfig();
     var safeStore = resolveConcreteStoreId(storeId, null);
     var parts = parseYmdParts(ymd);
     var safeMod = normalizeModuleName(moduleName) || 'prescriptions';
     var bundle = buildDailyExportStructure(safeStore, parts.ymd);
-    var relPath = safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/' + safeMod + '.json';
+    var relPath = buildGitHubFilePath(safeStore, parts, safeMod, cfg.folder);
     var fileObj = bundle.files[relPath];
     var filename = safeMod + '.json';
     triggerJsonDownload(filename, fileObj);
@@ -564,11 +1049,13 @@
     ARCHIVE_MODULES: ARCHIVE_MODULES,
     MODULE_LABELS: MODULE_LABELS,
     COLLECTION_TO_MODULE: COLLECTION_TO_MODULE,
+    DEFAULT_GH_CONFIG: DEFAULT_GH_CONFIG,
     formatTodayYmd: formatTodayYmd,
     parseYmdParts: parseYmdParts,
     extractOperationDateParts: extractOperationDateParts,
     stripBinaryAndMedia: stripBinaryAndMedia,
     buildArchivePaths: buildArchivePaths,
+    buildGitHubFilePath: buildGitHubFilePath,
     buildArchiveDocument: buildArchiveDocument,
     archiveRecord: archiveRecord,
     subscribeDayArchives: subscribeDayArchives,
@@ -576,6 +1063,14 @@
     getDayArchiveEntries: getDayArchiveEntries,
     buildDailyExportStructure: buildDailyExportStructure,
     exportDailyArchiveBundle: exportDailyArchiveBundle,
-    exportSingleModuleArchive: exportSingleModuleArchive
+    exportSingleModuleArchive: exportSingleModuleArchive,
+    loadGitHubConfig: loadGitHubConfig,
+    saveGitHubConfig: saveGitHubConfig,
+    readGitHubSyncLog: readGitHubSyncLog,
+    getGitHubRuntimeState: getGitHubRuntimeState,
+    testGitHubConnection: testGitHubConnection,
+    pushModuleToGitHub: enqueueGitHubPush,
+    syncDayToGitHub: syncDayToGitHub,
+    syncAllBddArchivesToGitHub: syncAllBddArchivesToGitHub
   };
 })();

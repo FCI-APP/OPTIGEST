@@ -1,6 +1,6 @@
 {
-  "version": "20261230-43",
-  "app_version": "20261230-43",
+  "version": "20261230-44",
+  "app_version": "20261230-44",
   "updated_at": "2026-12-30T15:30:00Z",
   "sync_mode": "firestore-realtime-onSnapshot",
   "archive_mode": "firestore-text-json-hierarchy",
