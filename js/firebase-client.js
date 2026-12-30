@@ -1228,6 +1228,7 @@
   }
 
   var CLEARED_STORES_KEY = 'optigest_cleared_stores_v1';
+  var CLEARED_COLLECTIONS_KEY = 'optigest_cleared_collections_v1';
 
   function readClearedStoresMap() {
     try {
@@ -1237,6 +1238,44 @@
     } catch (e) {
       return {};
     }
+  }
+
+  function readClearedCollectionsMap() {
+    try {
+      var raw = window.localStorage.getItem(CLEARED_COLLECTIONS_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function getCollectionClearedAt(storeId, collectionName) {
+    if (!collectionName) return '';
+    var map = readClearedCollectionsMap();
+    var allTs = map['ALL::' + collectionName] || '';
+    var storeTs = storeId ? map[storeId + '::' + collectionName] || '' : '';
+    return storeTs > allTs ? storeTs : allTs;
+  }
+
+  function isCollectionCleared(storeId, collectionName) {
+    return Boolean(getCollectionClearedAt(storeId, collectionName));
+  }
+
+  function markCollectionCleared(storeId, collectionName) {
+    if (!collectionName) return;
+    var map = readClearedCollectionsMap();
+    var nowIso = new Date().toISOString();
+    if (!storeId || storeId === 'ALL') {
+      map['ALL::' + collectionName] = nowIso;
+      map['MAG-A::' + collectionName] = nowIso;
+      map['MAG-B::' + collectionName] = nowIso;
+    } else {
+      map[storeId + '::' + collectionName] = nowIso;
+    }
+    try {
+      window.localStorage.setItem(CLEARED_COLLECTIONS_KEY, JSON.stringify(map));
+    } catch (e) {}
   }
 
   function isStoreCleared(storeId) {
@@ -1268,23 +1307,25 @@
     } catch (e) {}
   }
 
-  function filterAllowedSeedItems(seedItems) {
-    var map = readClearedStoresMap();
-    if (map.ALL === true) {
+  function filterAllowedSeedItems(collectionName, seedItems) {
+    var storeMap = readClearedStoresMap();
+    if (storeMap.ALL === true) {
       return [];
     }
     return (seedItems || []).filter(function (item) {
       if (!item) return false;
       var sid = item.store_id || item.storeId || 'MAG-A';
-      return map[sid] !== true;
+      if (storeMap[sid] === true) {
+        return false;
+      }
+      if (collectionName && isCollectionCleared(sid, collectionName)) {
+        return false;
+      }
+      return true;
     });
   }
 
-  function clearAllStoreData(storeId) {
-    var targetStore = storeId || activeContext.storeId || 'MAG-A';
-    var isAll = targetStore === 'ALL';
-    markStoreCleared(targetStore, true);
-
+  function buildDemoSeedsMap() {
     var data = window.OPTIGEST_DATA || {};
     var demoMap = {};
     demoMap[COLLECTIONS.CLIENTS] = data.CLIENTS || [];
@@ -1299,11 +1340,21 @@
     demoMap[COLLECTIONS.REMINDERS] = data.REMINDERS || [];
     demoMap[COLLECTIONS.CLIENT_LEDGER] = data.CLIENT_LEDGER || [];
     demoMap[COLLECTIONS.SUPPLIER_PAYMENTS] = data.SUPPLIER_PAYMENTS || [];
+    return demoMap;
+  }
 
+  function clearStoreCollections(storeId, collectionNames) {
+    var targetStore = storeId || activeContext.storeId || 'MAG-A';
+    var isAll = targetStore === 'ALL';
+    var cols = Array.isArray(collectionNames) && collectionNames.length > 0
+      ? collectionNames
+      : SYNCED_COLLECTIONS;
+    var demoMap = buildDemoSeedsMap();
     var deletePromises = [];
     var removedCount = 0;
 
-    SYNCED_COLLECTIONS.forEach(function (col) {
+    cols.forEach(function (col) {
+      markCollectionCleared(targetStore, col);
       var current = readLocalCollection(col);
       var toDeleteMap = {};
       var remaining = [];
@@ -1321,7 +1372,6 @@
         }
       });
 
-      // Inclure aussi les fiches démo du magasin pour propager les tombstones sur mobile via onSnapshot
       (demoMap[col] || []).forEach(function (seedItem) {
         if (!seedItem || !seedItem.id) return;
         var sid = seedItem.store_id || seedItem.storeId || 'MAG-A';
@@ -1337,20 +1387,27 @@
       });
     });
 
-    if (window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.clearStoreArchives === 'function') {
-      window.OPTIGEST_ARCHIVE.clearStoreArchives(targetStore);
-    }
-
     emitDataSyncEvent({
-      collection: 'ALL',
+      collection: cols.length === 1 ? cols[0] : 'MULTI',
       storeId: targetStore,
-      source: 'clear-all-bdd',
+      source: 'clear-sheet',
       changed: true
     });
 
     return Promise.all(deletePromises).then(function () {
-      return { ok: true, storeId: targetStore, removedCount: removedCount };
+      return { ok: true, storeId: targetStore, collections: cols, removedCount: removedCount };
     });
+  }
+
+  function clearAllStoreData(storeId) {
+    var targetStore = storeId || activeContext.storeId || 'MAG-A';
+    markStoreCleared(targetStore, true);
+
+    if (window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.clearStoreArchives === 'function') {
+      window.OPTIGEST_ARCHIVE.clearStoreArchives(targetStore);
+    }
+
+    return clearStoreCollections(targetStore, SYNCED_COLLECTIONS);
   }
 
   async function fetchDashboardData(tenantId, storeId, periodDays, storesList) {
@@ -1386,12 +1443,15 @@
     fetchDashboardData: fetchDashboardData,
     isStoreCleared: isStoreCleared,
     markStoreCleared: markStoreCleared,
+    isCollectionCleared: isCollectionCleared,
+    getCollectionClearedAt: getCollectionClearedAt,
+    clearStoreCollections: clearStoreCollections,
     clearAllStoreData: clearAllStoreData,
     localDb: {
       getAll: readLocalCollection,
       saveAll: function (collectionName, items, options) {
         if (options && options.localOnly === true) {
-          var allowed = filterAllowedSeedItems(items || []);
+          var allowed = filterAllowedSeedItems(collectionName, items || []);
           writeLocalMirrorOnly(collectionName, allowed);
           return;
         }
@@ -1400,7 +1460,7 @@
       seedIfEmpty: function (collectionName, seedItems) {
         var existing = readLocalCollection(collectionName);
         if (!existing || existing.length === 0) {
-          var allowed = filterAllowedSeedItems(seedItems || []);
+          var allowed = filterAllowedSeedItems(collectionName, seedItems || []);
           if (allowed.length > 0) {
             writeLocalMirrorOnly(collectionName, allowed);
           }

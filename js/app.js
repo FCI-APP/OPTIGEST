@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20261230-45';
+      var ver = getLoadedAppVersion() || '20261230-46';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker
@@ -743,16 +743,59 @@
       });
     }
 
-    if (elements.topbarClearBtn) {
-      elements.topbarClearBtn.addEventListener('click', function () {
-        if (state.activeModuleId === 'prescriptions' && pages.clearPrescriptionsForm) {
-          pages.clearPrescriptionsForm();
-          renderMainView();
-          showToast('Tous les champs de la feuille Prescriptions ont été vidés.');
-        } else if (state.activeModuleId === 'bdd' && pages.openClearBddModal) {
-          pages.openClearBddModal();
-          renderMainView();
-        } else {
+    function openClearSheetModal(sheetConfig) {
+      var existing = document.getElementById('sheet-clear-modal');
+      if (existing) {
+        existing.remove();
+      }
+      var list = state.stores && state.stores.length > 0 ? state.stores : data.STORES;
+      var activeStore =
+        list.find(function (s) {
+          return s.id === state.storeId;
+        }) || list[0];
+      var storeLabel = activeStore ? activeStore.name : state.storeId;
+
+      var modal = document.createElement('div');
+      modal.id = 'sheet-clear-modal';
+      modal.className = 'modal-backdrop';
+      modal.innerHTML =
+        '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="sheet-clear-title">' +
+        '<div class="modal-card__header">' +
+        '<h2 class="modal-card__title" id="sheet-clear-title">Vider la feuille « ' + sheetConfig.label + ' » ?</h2>' +
+        '<button type="button" class="btn btn--secondary btn--sm" id="sheet-clear-close" aria-label="Fermer">&times;</button>' +
+        '</div>' +
+        '<div class="modal-card__body" style="display:grid;gap:12px;">' +
+        '<p style="margin:0;font-size:13.5px;line-height:1.5;">' +
+        sheetConfig.description +
+        ' pour <strong>' + storeLabel + '</strong> (PC et téléphone synchronisés).' +
+        '</p>' +
+        '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
+        'Les autres feuilles ainsi que vos jetons locaux (GitHub / Gemini) restent intacts.' +
+        '</p>' +
+        '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px;">' +
+        '<button type="button" class="btn btn--secondary" id="sheet-clear-cancel">Annuler</button>' +
+        '<button type="button" class="btn btn--primary" id="sheet-clear-confirm">Oui, vider cette feuille</button>' +
+        '</div>' +
+        '</div>' +
+        '</div>';
+
+      document.body.appendChild(modal);
+
+      var closeModal = function () {
+        modal.remove();
+      };
+      modal.addEventListener('click', function (e) {
+        if (e.target === modal) closeModal();
+      });
+      var closeBtn = document.getElementById('sheet-clear-close');
+      var cancelBtn = document.getElementById('sheet-clear-cancel');
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+      if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+      var confirmBtn = document.getElementById('sheet-clear-confirm');
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', function () {
+          confirmBtn.disabled = true;
           state.searchQuery = '';
           if (elements.searchInput) {
             elements.searchInput.value = '';
@@ -760,9 +803,121 @@
           if (elements.searchClearBtn) {
             elements.searchClearBtn.classList.remove('is-visible');
           }
+
+          var finish = function () {
+            closeModal();
+            if (!state.demoMode && fb && fb.computeDashboardDataFromCache) {
+              var days = state.chartPeriod === '14j' ? 14 : 7;
+              state.liveData = fb.computeDashboardDataFromCache(
+                state.tenantId,
+                state.storeId,
+                days,
+                state.stores
+              );
+            }
+            renderSidebarNav();
+            renderMainView();
+            showToast('Données de la feuille « ' + sheetConfig.label + ' » vidées.');
+          };
+
+          if (typeof sheetConfig.onConfirm === 'function') {
+            Promise.resolve(sheetConfig.onConfirm()).finally(finish);
+          } else if (fb && typeof fb.clearStoreCollections === 'function' && sheetConfig.collections) {
+            fb.clearStoreCollections(state.storeId, sheetConfig.collections).finally(finish);
+          } else {
+            finish();
+          }
+        });
+      }
+    }
+
+    if (elements.topbarClearBtn) {
+      elements.topbarClearBtn.addEventListener('click', function () {
+        var mod = state.activeModuleId;
+        if (mod === 'prescriptions' && pages.clearPrescriptionsForm) {
+          pages.clearPrescriptionsForm();
           renderMainView();
-          showToast('Champs et filtres réinitialisés.');
+          showToast('Tous les champs de la feuille Prescriptions ont été vidés.');
+          return;
         }
+        if (mod === 'bdd' && pages.openClearBddModal) {
+          pages.openClearBddModal();
+          renderMainView();
+          return;
+        }
+
+        var SHEET_CLEAR_MAP = {
+          clients: {
+            label: 'Gestion des clients',
+            collections: [fb ? fb.COLLECTIONS.CLIENTS : 'clients'],
+            description: 'Vous allez supprimer tous les dossiers clients affichés dans cette feuille'
+          },
+          orders: {
+            label: 'Commandes',
+            collections: [fb ? fb.COLLECTIONS.ORDERS : 'orders'],
+            description: 'Vous allez supprimer toutes les commandes de cette feuille'
+          },
+          inventory: {
+            label: 'Produits et stock',
+            collections: [fb ? fb.COLLECTIONS.PRODUCTS : 'products'],
+            description: 'Vous allez supprimer tous les produits, montures et verres du stock de cette feuille'
+          },
+          deliveries: {
+            label: 'Livraisons',
+            collections: [fb ? fb.COLLECTIONS.DELIVERIES : 'deliveries'],
+            description: 'Vous allez supprimer toutes les livraisons planifiées et réalisées de cette feuille'
+          },
+          payments: {
+            label: 'Paiements et factures',
+            collections: [fb ? fb.COLLECTIONS.PAYMENTS : 'payments'],
+            description: 'Vous allez supprimer tous les paiements et échéances de cette feuille'
+          },
+          accounting: {
+            label: 'Comptabilité & Trésorerie',
+            collections: ['client_ledger', 'supplier_payments'],
+            description: 'Vous allez supprimer toutes les écritures clients et paiements fournisseurs de la comptabilité'
+          },
+          dashboard: {
+            label: 'Analyse & Pilotage',
+            collections: [
+              fb ? fb.COLLECTIONS.ORDERS : 'orders',
+              fb ? fb.COLLECTIONS.PAYMENTS : 'payments',
+              fb ? fb.COLLECTIONS.DELIVERIES : 'deliveries',
+              fb ? fb.COLLECTIONS.PRODUCTS : 'products'
+            ],
+            description: 'Vous allez vider les données opérationnelles (commandes, paiements, livraisons, stock) du tableau de bord'
+          },
+          reminders: {
+            label: 'Rappels WhatsApp & SMS',
+            collections: [fb ? fb.COLLECTIONS.REMINDERS : 'reminders'],
+            description: 'Vous allez supprimer tous les rappels WhatsApp & SMS de cette feuille'
+          },
+          'ai-agent': {
+            label: 'Agent Opticien IA',
+            description: 'Vous allez effacer la conversation en cours et tout l’historique IA de cette feuille',
+            onConfirm: function () {
+              if (pages.clearAiAgentSheet) {
+                pages.clearAiAgentSheet(state.storeId);
+              }
+            }
+          }
+        };
+
+        var cfg = SHEET_CLEAR_MAP[mod];
+        if (cfg) {
+          openClearSheetModal(cfg);
+          return;
+        }
+
+        state.searchQuery = '';
+        if (elements.searchInput) {
+          elements.searchInput.value = '';
+        }
+        if (elements.searchClearBtn) {
+          elements.searchClearBtn.classList.remove('is-visible');
+        }
+        renderMainView();
+        showToast('Champs et filtres réinitialisés.');
       });
     }
 

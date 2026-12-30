@@ -21,7 +21,8 @@
     ghSyncBusy: false,
     ghFeedbackType: '',
     ghFeedbackText: '',
-    confirmClearAllOpen: false
+    confirmClearAllOpen: false,
+    confirmClearGitHubOpen: false
   };
 
   function escapeHtml(str) {
@@ -446,6 +447,7 @@
       '<button type="button" class="btn btn--secondary btn--sm" id="bdd-gh-toggle-cfg-btn">' + (localState.ghConfigOpen ? 'Masquer config GitHub' : 'Configurer GitHub') + '</button>' +
       '<button type="button" class="btn btn--primary btn--sm" id="bdd-sync-day-gh-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + '>Envoyer ce jour sur GitHub</button>' +
       '<button type="button" class="btn btn--secondary btn--sm" id="bdd-sync-all-gh-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + '>Tout synchroniser vers GitHub</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" id="bdd-clear-github-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + ' title="Supprimer les fichiers JSON d’archives de ce magasin sur GitHub">Vider les archives GitHub</button>' +
       '</div>' +
       '</div>' +
       ghConfigPanelHtml +
@@ -527,6 +529,32 @@
           '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">' +
           '<button type="button" class="btn btn--secondary" id="bdd-clear-cancel">Annuler</button>' +
           '<button type="button" class="btn btn--primary" id="bdd-clear-confirm">Oui, tout vider et repartir à zéro</button>' +
+          '</div>' +
+          '</div>' +
+          '</div>' +
+          '</div>'
+        : '') +
+      (localState.confirmClearGitHubOpen
+        ? '<div class="modal-backdrop" id="bdd-clear-gh-backdrop">' +
+          '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="bdd-clear-gh-title">' +
+          '<div class="modal-card__header">' +
+          '<h2 class="modal-card__title" id="bdd-clear-gh-title">Vider les archives sur GitHub ?</h2>' +
+          '<button type="button" class="btn btn--secondary btn--sm" id="bdd-clear-gh-cancel-x" aria-label="Fermer">&times;</button>' +
+          '</div>' +
+          '<div class="modal-card__body" style="display:grid;gap:12px;">' +
+          '<p style="margin:0;font-size:13.5px;line-height:1.5;">' +
+          'Vous allez supprimer tous les fichiers d’archives <code>.json</code> présents dans le dossier GitHub <code>' +
+          escapeHtml(ghCfg.repo + '/' + ghFolderPrefix + (state.storeId === 'ALL' ? '' : concreteStoreId + '/')) +
+          '</code> (branche <code>' +
+          escapeHtml(ghCfg.branch || 'main') +
+          '</code>).' +
+          '</p>' +
+          '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
+          'Le fichier <code>README.md</code>, les autres magasins et votre jeton GitHub local restent intacts.' +
+          '</p>' +
+          '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">' +
+          '<button type="button" class="btn btn--secondary" id="bdd-clear-gh-cancel">Annuler</button>' +
+          '<button type="button" class="btn btn--primary" id="bdd-clear-gh-confirm">Oui, vider les archives GitHub</button>' +
           '</div>' +
           '</div>' +
           '</div>' +
@@ -842,6 +870,69 @@
         } else {
           doNotify();
         }
+      });
+    }
+
+    var clearGhBtn = container.querySelector('#bdd-clear-github-btn');
+    if (clearGhBtn) {
+      clearGhBtn.addEventListener('click', function () {
+        if (!hasGhToken) {
+          localState.ghConfigOpen = true;
+          localState.ghFeedbackType = 'error';
+          localState.ghFeedbackText =
+            'Saisissez votre jeton GitHub (PAT) ci-dessus pour pouvoir vider les archives sur GitHub.';
+          renderBddPage(container, state, handlers);
+          return;
+        }
+        localState.confirmClearGitHubOpen = true;
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var closeClearGhModal = function () {
+      localState.confirmClearGitHubOpen = false;
+      renderBddPage(container, state, handlers);
+    };
+
+    var clearGhCancelBtn = container.querySelector('#bdd-clear-gh-cancel');
+    var clearGhCancelX = container.querySelector('#bdd-clear-gh-cancel-x');
+    var clearGhBackdrop = container.querySelector('#bdd-clear-gh-backdrop');
+    if (clearGhCancelBtn) clearGhCancelBtn.addEventListener('click', closeClearGhModal);
+    if (clearGhCancelX) clearGhCancelX.addEventListener('click', closeClearGhModal);
+    if (clearGhBackdrop) {
+      clearGhBackdrop.addEventListener('click', function (e) {
+        if (e.target === clearGhBackdrop) closeClearGhModal();
+      });
+    }
+
+    var clearGhConfirmBtn = container.querySelector('#bdd-clear-gh-confirm');
+    if (clearGhConfirmBtn && arch) {
+      clearGhConfirmBtn.addEventListener('click', function () {
+        localState.confirmClearGitHubOpen = false;
+        localState.ghSyncBusy = true;
+        localState.ghFeedbackType = 'success';
+        localState.ghFeedbackText = 'Suppression des fichiers d’archives JSON sur GitHub en cours...';
+        renderBddPage(container, state, handlers);
+
+        arch.clearGitHubArchives(state.storeId).then(function (res) {
+          localState.ghSyncBusy = false;
+          if (res && res.ok) {
+            localState.ghFeedbackType = 'success';
+            localState.ghFeedbackText =
+              res.deleted > 0
+                ? res.deleted + ' fichier(s) JSON supprimé(s) dans ' + ghCfg.repo + '/' + (res.targetPrefix || '') + '.'
+                : 'Aucune archive JSON présente sur GitHub à supprimer.';
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify(localState.ghFeedbackText);
+            }
+          } else {
+            localState.ghFeedbackType = 'error';
+            localState.ghFeedbackText =
+              (res && (res.error || (res.errors && res.errors.join(' · ')))) ||
+              'Erreur lors de la suppression des archives GitHub.';
+          }
+          renderBddPage(container, state, handlers);
+        });
       });
     }
   }

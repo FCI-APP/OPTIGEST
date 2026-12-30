@@ -227,7 +227,19 @@
     var raw = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) : (data.PRESCRIPTIONS || []);
     return (raw || [])
       .filter(function (p) {
-        return Number(p.total_ttc || 0) > 0 || p.frame_brand || p.lens_type;
+        if (!p || !(Number(p.total_ttc || 0) > 0 || p.frame_brand || p.lens_type)) {
+          return false;
+        }
+        if (fb && typeof fb.getCollectionClearedAt === 'function') {
+          var clearedAt = fb.getCollectionClearedAt(p.store_id || 'MAG-A', fb.COLLECTIONS.ORDERS);
+          if (clearedAt) {
+            var pTs = String(p.updated_at || p.created_at || '');
+            if (!pTs || pTs <= clearedAt) {
+              return false;
+            }
+          }
+        }
+        return true;
       })
       .map(function (p) {
         var total = Number(p.total_ttc || 0);

@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg?v=' + (window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-45');
+  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg?v=' + (window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-46');
   var DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';
   var SETTINGS_SESSION_KEY = 'optigest_ai_settings_session_v1';
   var SETTINGS_LOCAL_KEY = 'optigest_ai_settings_local_v1';
@@ -1473,6 +1473,26 @@
     }
   }
 
+  function clearAiAgentSheet(storeId) {
+    localState.activeConvId = null;
+    localState.messages = [];
+    localState.draftText = '';
+    localState.lastError = '';
+    localState.lastFailedPrompt = '';
+    localState.selectedContextValue = '';
+    localState.micNotice = '';
+    try {
+      if (!storeId || storeId === 'ALL') {
+        ['MAG-A', 'MAG-B', 'ALL'].forEach(function (sid) {
+          window.localStorage.removeItem(getHistoryKey(sid));
+        });
+      } else {
+        window.localStorage.removeItem(getHistoryKey(storeId));
+      }
+    } catch (e) {}
+  }
+
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
   window.OPTIGEST_PAGES.renderAiAgentPage = renderAiAgentPage;
+  window.OPTIGEST_PAGES.clearAiAgentSheet = clearAiAgentSheet;
 })();

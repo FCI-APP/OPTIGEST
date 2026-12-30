@@ -419,7 +419,7 @@
       month: parts.mm,
       day: parts.dd,
       archived_at: new Date().toISOString(),
-      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-45',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-46',
       data: cleanData
     };
   }
@@ -747,6 +747,163 @@
         errors: errors
       };
     });
+  }
+
+  // Supprime tous les fichiers .json d'archives du magasin actif dans le dossier archives/ GitHub
+  // (conserve README.md et n'affecte jamais les autres storeId)
+  function clearGitHubArchives(storeId) {
+    var cfg = loadGitHubConfig();
+    if (!cfg.token) {
+      return Promise.resolve({
+        ok: false,
+        error: 'Configurez votre jeton GitHub local (Configurer GitHub) avant de vider les archives sur GitHub.'
+      });
+    }
+    if (!/^[^/\s]+\/[^/\s]+$/.test(cfg.repo)) {
+      return Promise.resolve({ ok: false, error: 'Dépôt GitHub invalide.' });
+    }
+
+    var isAll = storeId === 'ALL';
+    var safeStore = isAll ? 'ALL' : resolveConcreteStoreId(storeId, null);
+    var prefixFolder = normalizeFolderPrefix(cfg.folder);
+    var targetPrefix = isAll
+      ? (prefixFolder ? prefixFolder + '/' : '')
+      : (prefixFolder ? prefixFolder + '/' + safeStore + '/' : safeStore + '/');
+
+    var headers = {
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + cfg.token,
+      'Content-Type': 'application/json'
+    };
+
+    ghRuntimeState.busy = true;
+    ghRuntimeState.lastStatus = 'syncing';
+    ghRuntimeState.lastMessage = 'Analyse des archives GitHub (' + (targetPrefix || 'racine') + ')...';
+    emitGitHubStatus();
+
+    var treeUrl =
+      'https://api.github.com/repos/' +
+      cfg.repo +
+      '/git/trees/' +
+      encodeURIComponent(cfg.branch) +
+      '?recursive=1&t=' +
+      Date.now();
+
+    return fetch(treeUrl, {
+      method: 'GET',
+      headers: headers,
+      cache: 'no-store'
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (!res.ok) {
+            throw new Error((body && body.message) || 'Impossible de lister le dépôt GitHub (HTTP ' + res.status + ').');
+          }
+          var tree = Array.isArray(body.tree) ? body.tree : [];
+          return tree.filter(function (node) {
+            if (!node || node.type !== 'blob' || !node.path || !node.sha) return false;
+            if (!/\.json$/i.test(node.path)) return false;
+            if (targetPrefix && node.path.indexOf(targetPrefix) !== 0) return false;
+            return true;
+          });
+        });
+      })
+      .then(function (filesToDelete) {
+        if (filesToDelete.length === 0) {
+          ghRuntimeState.busy = false;
+          ghRuntimeState.lastStatus = 'synced';
+          ghRuntimeState.lastMessage = 'Aucune archive JSON présente sur GitHub pour ' + safeStore + '.';
+          emitGitHubStatus();
+          return {
+            ok: true,
+            deleted: 0,
+            total: 0,
+            targetPrefix: targetPrefix,
+            errors: []
+          };
+        }
+
+        var deletedCount = 0;
+        var errors = [];
+        var chain = Promise.resolve();
+
+        filesToDelete.forEach(function (fileNode, idx) {
+          chain = chain.then(function () {
+            var encodedPath = fileNode.path
+              .split('/')
+              .map(function (seg) { return encodeURIComponent(seg); })
+              .join('/');
+            var delUrl = 'https://api.github.com/repos/' + cfg.repo + '/contents/' + encodedPath;
+
+            ghRuntimeState.lastMessage =
+              'Suppression GitHub (' + (idx + 1) + '/' + filesToDelete.length + ') : ' + fileNode.path;
+            emitGitHubStatus();
+
+            return fetch(delUrl, {
+              method: 'DELETE',
+              headers: headers,
+              body: JSON.stringify({
+                message: 'chore(archive): vider archive GitHub ' + fileNode.path + ' (' + safeStore + ')',
+                sha: fileNode.sha,
+                branch: cfg.branch
+              })
+            })
+              .then(function (delRes) {
+                if (delRes.ok || delRes.status === 404) {
+                  deletedCount += 1;
+                  return;
+                }
+                return delRes.json().catch(function () { return {}; }).then(function (errBody) {
+                  errors.push(
+                    fileNode.path + ': ' + ((errBody && errBody.message) || 'HTTP ' + delRes.status)
+                  );
+                });
+              })
+              .catch(function (err) {
+                errors.push(fileNode.path + ': ' + ((err && err.message) || 'Erreur réseau'));
+              });
+          });
+        });
+
+        return chain.then(function () {
+          // Nettoyer le journal local des fichiers supprimés sur GitHub
+          var ghLog = readGitHubSyncLog();
+          var nextLog = {};
+          Object.keys(ghLog).forEach(function (p) {
+            if (targetPrefix && p.indexOf(targetPrefix) === 0) {
+              return;
+            }
+            if (!targetPrefix && /\.json$/i.test(p)) {
+              return;
+            }
+            nextLog[p] = ghLog[p];
+          });
+          writeGitHubSyncLog(nextLog);
+
+          ghRuntimeState.busy = false;
+          ghRuntimeState.lastStatus = errors.length === 0 ? 'synced' : 'error';
+          ghRuntimeState.lastSyncedAt = new Date().toISOString();
+          ghRuntimeState.lastMessage =
+            deletedCount + ' fichier(s) JSON supprimé(s) sur GitHub (' + (targetPrefix || cfg.repo) + ').';
+          emitGitHubStatus();
+
+          return {
+            ok: errors.length === 0,
+            deleted: deletedCount,
+            total: filesToDelete.length,
+            targetPrefix: targetPrefix,
+            errors: errors
+          };
+        });
+      })
+      .catch(function (err) {
+        var msg = (err && err.message) || 'Erreur lors de la suppression des archives GitHub.';
+        ghRuntimeState.busy = false;
+        ghRuntimeState.lastStatus = 'error';
+        ghRuntimeState.lastMessage = msg;
+        emitGitHubStatus({ error: msg });
+        return { ok: false, deleted: 0, total: 0, targetPrefix: targetPrefix, error: msg, errors: [msg] };
+      });
   }
 
   // ==========================================================================
@@ -1094,7 +1251,7 @@
       schema: 'optigest-daily-archive-export-v1',
       repository: cfg.repo || 'FCI-APP/OPTIGEST-Archives',
       format: 'text/json-only',
-      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-45',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-46',
       store_id: safeStore,
       date: parts.ymd,
       hierarchy: prefixPart + safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/{module}.json',
@@ -1177,6 +1334,7 @@
     testGitHubConnection: testGitHubConnection,
     pushModuleToGitHub: enqueueGitHubPush,
     syncDayToGitHub: syncDayToGitHub,
-    syncAllBddArchivesToGitHub: syncAllBddArchivesToGitHub
+    syncAllBddArchivesToGitHub: syncAllBddArchivesToGitHub,
+    clearGitHubArchives: clearGitHubArchives
   };
 })();
