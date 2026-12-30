@@ -142,10 +142,9 @@
     if (!fb || !fb.localDb) {
       return seeds.slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.PRODUCTS);
+    var existing = fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRODUCTS, seeds);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, seeds, { localOnly: true });
-      return seeds.slice();
+      return [];
     }
     var seedMap = {};
     seeds.forEach(function (s) {

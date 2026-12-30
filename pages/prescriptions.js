@@ -485,12 +485,7 @@
     if (!fb || !fb.localDb) {
       return (data.PRESCRIPTIONS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || [], { localOnly: true });
-      return (data.PRESCRIPTIONS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || []);
   }
 
   function getClientsList() {
@@ -499,12 +494,7 @@
     if (!fb || !fb.localDb) {
       return (data.CLIENTS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
-      return (data.CLIENTS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function splitFullName(fullName) {
@@ -1472,10 +1462,7 @@
       var balanceDue = Number(payload.balance_due != null ? payload.balance_due : Math.max(0, totalTtc - advancePaid));
 
       // 1. Commandes (ORDERS)
-      var existingOrders = fb.localDb.getAll(fb.COLLECTIONS.ORDERS);
-      if (!existingOrders || existingOrders.length === 0) {
-        existingOrders = (data.ORDERS || []).slice();
-      }
+      var existingOrders = fb.localDb.seedIfEmpty(fb.COLLECTIONS.ORDERS, data.ORDERS || []);
       var newOrder = {
         id: 'ord_' + Date.now().toString(36),
         prescription_id: payload.id,
@@ -1504,10 +1491,7 @@
       fb.localDb.saveAll(fb.COLLECTIONS.ORDERS, [newOrder].concat(existingOrders));
 
       // 2. Paiements et factures (PAYMENTS)
-      var existingPayments = fb.localDb.getAll(fb.COLLECTIONS.PAYMENTS);
-      if (!existingPayments || existingPayments.length === 0) {
-        existingPayments = (data.PAYMENTS || []).slice();
-      }
+      var existingPayments = fb.localDb.seedIfEmpty(fb.COLLECTIONS.PAYMENTS, data.PAYMENTS || []);
       var newPayment = {
         id: 'pay_' + Date.now().toString(36),
         prescription_id: payload.id,
@@ -1528,10 +1512,7 @@
       fb.localDb.saveAll(fb.COLLECTIONS.PAYMENTS, [newPayment].concat(existingPayments));
 
       // 3. Livraisons (DELIVERIES)
-      var existingDeliveries = fb.localDb.getAll(fb.COLLECTIONS.DELIVERIES);
-      if (!existingDeliveries || existingDeliveries.length === 0) {
-        existingDeliveries = (data.DELIVERIES || []).slice();
-      }
+      var existingDeliveries = fb.localDb.seedIfEmpty(fb.COLLECTIONS.DELIVERIES, data.DELIVERIES || []);
       var deliveryStatus =
         payload.order_status === 'Livrée'
           ? 'Livrée'
@@ -1556,10 +1537,7 @@
       fb.localDb.saveAll(fb.COLLECTIONS.DELIVERIES, [newDelivery].concat(existingDeliveries));
 
       // 4. Comptabilité & Trésorerie (client_ledger)
-      var existingLedger = fb.localDb.getAll('client_ledger');
-      if (!existingLedger || existingLedger.length === 0) {
-        existingLedger = (data.CLIENT_LEDGER || []).slice();
-      }
+      var existingLedger = fb.localDb.seedIfEmpty('client_ledger', data.CLIENT_LEDGER || []);
       var newLedger = {
         id: 'clg_' + Date.now().toString(36),
         prescription_id: payload.id,
@@ -1576,10 +1554,7 @@
       fb.localDb.saveAll('client_ledger', [newLedger].concat(existingLedger));
 
       // 5. Produits et stock (PRODUCTS demandés par le client)
-      var existingProducts = fb.localDb.getAll(fb.COLLECTIONS.PRODUCTS);
-      if (!existingProducts || existingProducts.length === 0) {
-        existingProducts = (data.PRODUCTS || []).slice();
-      }
+      var existingProducts = fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRODUCTS, data.PRODUCTS || []);
       var newProducts = [];
       if (payload.frame_brand || Number(payload.price_frame || 0) > 0) {
         newProducts.push({
@@ -1630,10 +1605,7 @@
       }
 
       // 6. Rappels WhatsApp & SMS (REMINDERS)
-      var existingReminders = fb.localDb.getAll(fb.COLLECTIONS.REMINDERS);
-      if (!existingReminders || existingReminders.length === 0) {
-        existingReminders = (data.REMINDERS || []).slice();
-      }
+      var existingReminders = fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
       var remType =
         payload.order_status === 'Prête en magasin'
           ? 'Commande prête'

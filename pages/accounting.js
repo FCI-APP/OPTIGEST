@@ -58,12 +58,7 @@
     if (!fb || !fb.localDb) {
       return (seedArray || []).slice();
     }
-    var existing = fb.localDb.getAll(collectionName);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(collectionName, seedArray || [], { localOnly: true });
-      return (seedArray || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(collectionName, seedArray || []);
   }
 
   function matchesPeriod(dateStr) {

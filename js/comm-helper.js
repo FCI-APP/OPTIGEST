@@ -1112,8 +1112,8 @@
 
     function readCol(colName, fallback) {
       var list =
-        fb && fb.localDb && fb.localDb.getAll(colName).length > 0
-          ? fb.localDb.getAll(colName)
+        fb && fb.localDb
+          ? fb.localDb.seedIfEmpty(colName, fallback || [])
           : fallback || [];
       return list.filter(function (x) {
         return !storeId || storeId === 'ALL' || !x.store_id || x.store_id === storeId;

@@ -20,7 +20,8 @@
     ghConfigOpen: false,
     ghSyncBusy: false,
     ghFeedbackType: '',
-    ghFeedbackText: ''
+    ghFeedbackText: '',
+    confirmClearAllOpen: false
   };
 
   function escapeHtml(str) {
@@ -45,12 +46,7 @@
     if (!fb || !fb.localDb) {
       return (data.PRESCRIPTIONS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || [], { localOnly: true });
-      return (data.PRESCRIPTIONS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || []);
   }
 
   function formatEye(p, side) {
@@ -387,6 +383,7 @@
       (localState.ghSyncBusy ? 'Envoi GitHub...' : 'Synchroniser vers GitHub') +
       '</button>' +
       '<button type="button" class="btn btn--secondary" id="bdd-export-day-top-btn">Exporter l’archive du jour (JSON)</button>' +
+      '<button type="button" class="btn btn--secondary" id="bdd-clear-all-btn" title="Vider toutes les données archivées et repartir à zéro">Vider BDD (Repartir à zéro)</button>' +
       '</div>' +
       '</div>' +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs Archives BDD">' +
@@ -511,6 +508,30 @@
       '</div>' +
       '</section>' +
       renderDetailBox(selectedRecord, data) +
+      (localState.confirmClearAllOpen
+        ? '<div class="modal-backdrop" id="bdd-clear-all-backdrop">' +
+          '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="bdd-clear-modal-title">' +
+          '<div class="modal-card__header">' +
+          '<h2 class="modal-card__title" id="bdd-clear-modal-title">Vider toutes les données archivées ?</h2>' +
+          '<button type="button" class="btn btn--secondary btn--sm" id="bdd-clear-cancel-x" aria-label="Fermer">&times;</button>' +
+          '</div>' +
+          '<div class="modal-card__body" style="display:grid;gap:12px;">' +
+          '<p style="margin:0;font-size:13.5px;line-height:1.5;">' +
+          'Vous allez supprimer <strong>toutes les données archivées</strong> (Prescriptions, Archives &amp; BDD, Commandes, Produits et stock, Livraisons, Paiements, Clients, Comptabilité et Rappels) pour <strong>' +
+          escapeHtml(activeStore.name) +
+          '</strong> afin de repartir à zéro (PC et téléphone synchronisés).' +
+          '</p>' +
+          '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
+          'Vos réglages locaux (jeton GitHub Archives, clé API Gemini et numéros expéditeurs) restent conservés.' +
+          '</p>' +
+          '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">' +
+          '<button type="button" class="btn btn--secondary" id="bdd-clear-cancel">Annuler</button>' +
+          '<button type="button" class="btn btn--primary" id="bdd-clear-confirm">Oui, tout vider et repartir à zéro</button>' +
+          '</div>' +
+          '</div>' +
+          '</div>' +
+          '</div>'
+        : '') +
       '</section>';
 
     var archiveDayInput = container.querySelector('#bdd-archive-day');
@@ -766,8 +787,70 @@
         renderBddPage(container, state, handlers);
       });
     }
+
+    var clearAllBtn = container.querySelector('#bdd-clear-all-btn');
+    if (clearAllBtn) {
+      clearAllBtn.addEventListener('click', function () {
+        localState.confirmClearAllOpen = true;
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var closeClearModal = function () {
+      localState.confirmClearAllOpen = false;
+      renderBddPage(container, state, handlers);
+    };
+
+    var clearCancelBtn = container.querySelector('#bdd-clear-cancel');
+    var clearCancelX = container.querySelector('#bdd-clear-cancel-x');
+    var clearBackdrop = container.querySelector('#bdd-clear-all-backdrop');
+    if (clearCancelBtn) clearCancelBtn.addEventListener('click', closeClearModal);
+    if (clearCancelX) clearCancelX.addEventListener('click', closeClearModal);
+    if (clearBackdrop) {
+      clearBackdrop.addEventListener('click', function (e) {
+        if (e.target === clearBackdrop) closeClearModal();
+      });
+    }
+
+    var clearConfirmBtn = container.querySelector('#bdd-clear-confirm');
+    if (clearConfirmBtn) {
+      clearConfirmBtn.addEventListener('click', function () {
+        var fb = window.OPTIGEST_FIREBASE;
+        localState.confirmClearAllOpen = false;
+        localState.dateStart = '';
+        localState.dateEnd = '';
+        localState.selectedClientKey = '';
+        localState.selectedDateYmd = '';
+        localState.selectedRecordId = '';
+        localState.lastSubscribedKey = '';
+
+        var doNotify = function () {
+          localState.ghFeedbackType = 'success';
+          localState.ghFeedbackText =
+            'Toutes les données archivées de « ' + activeStore.name + ' » ont été vidées. Vous repartez à zéro.';
+          if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+            window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+          }
+          renderBddPage(container, state, handlers);
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify('BDD et archives vidées — prêt pour de nouvelles saisies à zéro.');
+          }
+        };
+
+        if (fb && typeof fb.clearAllStoreData === 'function') {
+          fb.clearAllStoreData(state.storeId).finally(doNotify);
+        } else {
+          doNotify();
+        }
+      });
+    }
+  }
+
+  function openClearBddModal() {
+    localState.confirmClearAllOpen = true;
   }
 
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
   window.OPTIGEST_PAGES.renderBddPage = renderBddPage;
+  window.OPTIGEST_PAGES.openClearBddModal = openClearBddModal;
 })();

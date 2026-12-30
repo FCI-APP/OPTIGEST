@@ -59,12 +59,7 @@
     if (!fb || !fb.localDb) {
       return (data.DELIVERIES || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.DELIVERIES);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.DELIVERIES, data.DELIVERIES || [], { localOnly: true });
-      return (data.DELIVERIES || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.DELIVERIES, data.DELIVERIES || []);
   }
 
   function getClientsList() {
@@ -73,12 +68,7 @@
     if (!fb || !fb.localDb) {
       return (data.CLIENTS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
-      return (data.CLIENTS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function renderDeliveriesPage(container, state, handlers) {

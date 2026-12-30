@@ -84,12 +84,7 @@
     if (!fb || !fb.localDb) {
       return data.CLIENTS.slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS, { localOnly: true });
-      return data.CLIENTS.slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function getPrescriptionsList() {
@@ -98,11 +93,7 @@
     if (!fb || !fb.localDb) {
       return (data.PRESCRIPTIONS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS);
-    if (!existing || existing.length === 0) {
-      return (data.PRESCRIPTIONS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || []);
   }
 
   function formatEyeSummary(p, side) {

@@ -200,12 +200,7 @@
     if (!fb || !fb.localDb) {
       return (data.REMINDERS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.REMINDERS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, data.REMINDERS || [], { localOnly: true });
-      return (data.REMINDERS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
   }
 
   function getClientsList() {
@@ -214,12 +209,7 @@
     if (!fb || !fb.localDb) {
       return (data.CLIENTS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
-      return (data.CLIENTS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function buildTemplateMessage(clientName, type, orderRef, dueMad) {

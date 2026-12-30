@@ -419,7 +419,7 @@
       month: parts.mm,
       day: parts.dd,
       archived_at: new Date().toISOString(),
-      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-44',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-45',
       data: cleanData
     };
   }
@@ -821,6 +821,110 @@
     activeDayUnsubscribe = null;
   }
 
+  var ARCHIVE_RESET_KEY = 'optigest_archive_reset_at_v1';
+
+  function readArchiveResetMap() {
+    try {
+      var raw = window.localStorage.getItem(ARCHIVE_RESET_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function getStoreResetTimestamp(storeId) {
+    var map = readArchiveResetMap();
+    var allTs = map.ALL || '';
+    var storeTs = map[storeId] || '';
+    return storeTs > allTs ? storeTs : allTs;
+  }
+
+  function isEntryBeforeReset(entry, storeId) {
+    if (!entry) return true;
+    var resetTs = getStoreResetTimestamp(storeId || entry.store_id);
+    if (!resetTs) return false;
+    var entryTs = String(entry.archived_at || (entry.data && entry.data.updated_at) || '');
+    return Boolean(entryTs && entryTs <= resetTs);
+  }
+
+  function clearStoreArchives(storeId) {
+    var target = String(storeId || 'MAG-A').trim();
+    var isAll = target === 'ALL';
+    var nowIso = new Date().toISOString();
+
+    // 1. Mémoriser l'horodatage de remise à zéro pour masquer les anciennes archives distantes immuables
+    var resetMap = readArchiveResetMap();
+    if (isAll) {
+      resetMap.ALL = nowIso;
+      resetMap['MAG-A'] = nowIso;
+      resetMap['MAG-B'] = nowIso;
+    } else {
+      resetMap[target] = nowIso;
+    }
+    try {
+      window.localStorage.setItem(ARCHIVE_RESET_KEY, JSON.stringify(resetMap));
+    } catch (e) {}
+
+    // 2. Annuler les envois GitHub en attente pour ce magasin
+    Object.keys(ghPendingTimers).forEach(function (k) {
+      if (isAll || k.indexOf(target + '|') === 0) {
+        window.clearTimeout(ghPendingTimers[k]);
+        delete ghPendingTimers[k];
+      }
+    });
+
+    // 3. Nettoyer le miroir local d'archives + tentative de suppression Firestore si règles dev
+    var localMap = readLocalArchiveMap();
+    var fb = window.OPTIGEST_FIREBASE;
+    var db = fb && typeof fb.getDb === 'function' ? fb.getDb() : null;
+    var keptMap = {};
+
+    Object.keys(localMap).forEach(function (k) {
+      var entry = localMap[k];
+      if (!entry) return;
+      if (isAll || entry.store_id === target) {
+        if (db && entry.store_id && entry.year && entry.month && entry.day && entry.module && entry.record_id) {
+          db.collection('archives')
+            .doc(entry.store_id)
+            .collection(entry.year)
+            .doc(entry.month)
+            .collection(entry.day)
+            .doc(entry.module + '_' + entry.record_id)
+            .delete()
+            .catch(function () {});
+        }
+      } else {
+        keptMap[k] = entry;
+      }
+    });
+    writeLocalArchiveMap(keptMap);
+
+    // 4. Vider le cache distant en mémoire pour ce magasin
+    Object.keys(remoteDayCache).forEach(function (cacheKey) {
+      if (isAll || cacheKey.indexOf(target + '/') === 0) {
+        remoteDayCache[cacheKey] = [];
+      }
+    });
+
+    // 5. Nettoyer le journal d'état GitHub (sans toucher au jeton GitHub !)
+    var ghLog = readGitHubSyncLog();
+    var keptLog = {};
+    Object.keys(ghLog).forEach(function (path) {
+      if (!isAll && path.indexOf('/' + target + '/') === -1 && path.indexOf(target + '/') !== 0) {
+        keptLog[path] = ghLog[path];
+      }
+    });
+    writeGitHubSyncLog(keptLog);
+
+    emitArchiveUpdated({
+      storeId: target,
+      cleared: true,
+      clearedAt: nowIso
+    });
+    return true;
+  }
+
   // Écouteur temps réel onSnapshot sur archives/{storeId}/{YYYY}/{MM}/{DD}
   function subscribeDayArchives(storeId, ymd, onUpdate) {
     unsubscribeDayArchives();
@@ -849,7 +953,7 @@
             return Object.assign({ id: doc.id }, doc.data() || {});
           })
           .filter(function (entry) {
-            return entry.store_id === safeStore;
+            return entry.store_id === safeStore && !isEntryBeforeReset(entry, safeStore);
           });
 
         remoteDayCache[cacheKey] = list;
@@ -886,7 +990,7 @@
     var byKey = {};
 
     (remoteDayCache[cacheKey] || []).forEach(function (entry) {
-      if (entry && entry.store_id === safeStore) {
+      if (entry && entry.store_id === safeStore && !isEntryBeforeReset(entry, safeStore)) {
         var k = entry.archive_path || (entry.module + '_' + entry.record_id);
         byKey[k] = entry;
       }
@@ -899,6 +1003,7 @@
         entry &&
         entry.store_id === safeStore &&
         entry.operation_date === parts.ymd &&
+        !isEntryBeforeReset(entry, safeStore) &&
         !byKey[k]
       ) {
         byKey[k] = entry;
@@ -919,7 +1024,7 @@
             return;
           }
           var built = buildArchiveDocument(mod, rec, safeStore, rec.tenant_id);
-          if (built && !byKey[built.archive_path]) {
+          if (built && !isEntryBeforeReset(built, safeStore) && !byKey[built.archive_path]) {
             byKey[built.archive_path] = built;
           }
         });
@@ -989,7 +1094,7 @@
       schema: 'optigest-daily-archive-export-v1',
       repository: cfg.repo || 'FCI-APP/OPTIGEST-Archives',
       format: 'text/json-only',
-      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-44',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20261230-45',
       store_id: safeStore,
       date: parts.ymd,
       hierarchy: prefixPart + safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/{module}.json',
@@ -1058,6 +1163,7 @@
     buildGitHubFilePath: buildGitHubFilePath,
     buildArchiveDocument: buildArchiveDocument,
     archiveRecord: archiveRecord,
+    clearStoreArchives: clearStoreArchives,
     subscribeDayArchives: subscribeDayArchives,
     unsubscribeDayArchives: unsubscribeDayArchives,
     getDayArchiveEntries: getDayArchiveEntries,

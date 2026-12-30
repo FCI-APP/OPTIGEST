@@ -47,8 +47,9 @@
   };
 
   function getLiveOrders(data, fb, state) {
-    var raw = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.ORDERS) : [];
-    var list = raw && raw.length > 0 ? raw : (data.ORDERS || []);
+    var list = fb && fb.localDb
+      ? fb.localDb.seedIfEmpty(fb.COLLECTIONS.ORDERS, data.ORDERS || [])
+      : (data.ORDERS || []);
     return list.map(function (o) {
       return {
         ref: o.ref || o.order_ref || o.id,

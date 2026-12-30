@@ -1227,6 +1227,132 @@
     };
   }
 
+  var CLEARED_STORES_KEY = 'optigest_cleared_stores_v1';
+
+  function readClearedStoresMap() {
+    try {
+      var raw = window.localStorage.getItem(CLEARED_STORES_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function isStoreCleared(storeId) {
+    var map = readClearedStoresMap();
+    if (map.ALL === true) {
+      return true;
+    }
+    if (!storeId || storeId === 'ALL') {
+      return Boolean(map['MAG-A'] && map['MAG-B']);
+    }
+    return map[storeId] === true;
+  }
+
+  function markStoreCleared(storeId, cleared) {
+    var map = readClearedStoresMap();
+    var flag = cleared !== false;
+    if (!storeId || storeId === 'ALL') {
+      map.ALL = flag;
+      map['MAG-A'] = flag;
+      map['MAG-B'] = flag;
+    } else {
+      map[storeId] = flag;
+      if (!flag) {
+        delete map.ALL;
+      }
+    }
+    try {
+      window.localStorage.setItem(CLEARED_STORES_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function filterAllowedSeedItems(seedItems) {
+    var map = readClearedStoresMap();
+    if (map.ALL === true) {
+      return [];
+    }
+    return (seedItems || []).filter(function (item) {
+      if (!item) return false;
+      var sid = item.store_id || item.storeId || 'MAG-A';
+      return map[sid] !== true;
+    });
+  }
+
+  function clearAllStoreData(storeId) {
+    var targetStore = storeId || activeContext.storeId || 'MAG-A';
+    var isAll = targetStore === 'ALL';
+    markStoreCleared(targetStore, true);
+
+    var data = window.OPTIGEST_DATA || {};
+    var demoMap = {};
+    demoMap[COLLECTIONS.CLIENTS] = data.CLIENTS || [];
+    demoMap[COLLECTIONS.PRESCRIPTIONS] = data.PRESCRIPTIONS || [];
+    demoMap[COLLECTIONS.PRODUCTS] = data.PRODUCTS || [];
+    demoMap[COLLECTIONS.ORDERS] = data.ORDERS || [];
+    demoMap[COLLECTIONS.PAYMENTS] = (data.PAYMENTS || []).concat([
+      { id: 'pay_006', tenant_id: 'demo-tenant', store_id: 'MAG-A' },
+      { id: 'pay_007', tenant_id: 'demo-tenant', store_id: 'MAG-B' }
+    ]);
+    demoMap[COLLECTIONS.DELIVERIES] = data.DELIVERIES || [];
+    demoMap[COLLECTIONS.REMINDERS] = data.REMINDERS || [];
+    demoMap[COLLECTIONS.CLIENT_LEDGER] = data.CLIENT_LEDGER || [];
+    demoMap[COLLECTIONS.SUPPLIER_PAYMENTS] = data.SUPPLIER_PAYMENTS || [];
+
+    var deletePromises = [];
+    var removedCount = 0;
+
+    SYNCED_COLLECTIONS.forEach(function (col) {
+      var current = readLocalCollection(col);
+      var toDeleteMap = {};
+      var remaining = [];
+
+      current.forEach(function (item) {
+        if (!item) return;
+        var sid = item.store_id || item.storeId || 'MAG-A';
+        if (isAll || sid === targetStore) {
+          if (item.id) {
+            toDeleteMap[item.id] = item;
+          }
+          removedCount += 1;
+        } else {
+          remaining.push(item);
+        }
+      });
+
+      // Inclure aussi les fiches démo du magasin pour propager les tombstones sur mobile via onSnapshot
+      (demoMap[col] || []).forEach(function (seedItem) {
+        if (!seedItem || !seedItem.id) return;
+        var sid = seedItem.store_id || seedItem.storeId || 'MAG-A';
+        if ((isAll || sid === targetStore) && !toDeleteMap[seedItem.id]) {
+          toDeleteMap[seedItem.id] = seedItem;
+        }
+      });
+
+      writeLocalMirrorOnly(col, remaining);
+
+      Object.keys(toDeleteMap).forEach(function (id) {
+        deletePromises.push(deleteDocFromFirestore(col, id, toDeleteMap[id]));
+      });
+    });
+
+    if (window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.clearStoreArchives === 'function') {
+      window.OPTIGEST_ARCHIVE.clearStoreArchives(targetStore);
+    }
+
+    emitDataSyncEvent({
+      collection: 'ALL',
+      storeId: targetStore,
+      source: 'clear-all-bdd',
+      changed: true
+    });
+
+    return Promise.all(deletePromises).then(function () {
+      return { ok: true, storeId: targetStore, removedCount: removedCount };
+    });
+  }
+
   async function fetchDashboardData(tenantId, storeId, periodDays, storesList) {
     return computeDashboardDataFromCache(tenantId, storeId, periodDays, storesList);
   }
@@ -1258,14 +1384,27 @@
     queryStoreCollectionSync: queryStoreCollectionSync,
     computeDashboardDataFromCache: computeDashboardDataFromCache,
     fetchDashboardData: fetchDashboardData,
+    isStoreCleared: isStoreCleared,
+    markStoreCleared: markStoreCleared,
+    clearAllStoreData: clearAllStoreData,
     localDb: {
       getAll: readLocalCollection,
-      saveAll: writeLocalCollection,
+      saveAll: function (collectionName, items, options) {
+        if (options && options.localOnly === true) {
+          var allowed = filterAllowedSeedItems(items || []);
+          writeLocalMirrorOnly(collectionName, allowed);
+          return;
+        }
+        writeLocalCollection(collectionName, items, options);
+      },
       seedIfEmpty: function (collectionName, seedItems) {
         var existing = readLocalCollection(collectionName);
         if (!existing || existing.length === 0) {
-          writeLocalMirrorOnly(collectionName, seedItems || []);
-          return (seedItems || []).slice();
+          var allowed = filterAllowedSeedItems(seedItems || []);
+          if (allowed.length > 0) {
+            writeLocalMirrorOnly(collectionName, allowed);
+          }
+          return allowed.slice();
         }
         return existing;
       },

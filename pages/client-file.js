@@ -63,12 +63,7 @@
     if (!fb || !fb.localDb) {
       return data.CLIENTS.slice();
     }
-    var stored = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!stored || stored.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS, { localOnly: true });
-      return data.CLIENTS.slice();
-    }
-    return stored;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function formatEyeSummary(p, side) {

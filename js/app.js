@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20261230-44';
+      var ver = getLoadedAppVersion() || '20261230-45';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker
@@ -749,6 +749,9 @@
           pages.clearPrescriptionsForm();
           renderMainView();
           showToast('Tous les champs de la feuille Prescriptions ont été vidés.');
+        } else if (state.activeModuleId === 'bdd' && pages.openClearBddModal) {
+          pages.openClearBddModal();
+          renderMainView();
         } else {
           state.searchQuery = '';
           if (elements.searchInput) {

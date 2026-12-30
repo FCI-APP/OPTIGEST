@@ -76,41 +76,36 @@
     if (!fb || !fb.localDb) {
       return (data.PAYMENTS || []).map(normalizePayment);
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.PAYMENTS);
-    if (!existing || existing.length === 0) {
-      var extraDue = [
-        {
-          id: 'pay_006',
-          tenant_id: 'demo-tenant',
-          store_id: 'MAG-A',
-          invoice_ref: 'FAC-2026-2006',
-          order_ref: 'CMD-2026-1047',
-          client_id: 'cli_002',
-          client_name: 'Youssef El Idrissi',
-          amount_mad: 2100,
-          payment_method: 'Chèque',
-          paid_at: '2026-12-28',
-          status: 'En retard'
-        },
-        {
-          id: 'pay_007',
-          tenant_id: 'demo-tenant',
-          store_id: 'MAG-B',
-          invoice_ref: 'FAC-2026-2007',
-          order_ref: 'CMD-2026-1045',
-          client_id: 'cli_004',
-          client_name: 'Karim Chraibi',
-          amount_mad: 1200,
-          payment_method: 'TPE',
-          paid_at: '2026-12-29',
-          status: 'Échéance due'
-        }
-      ];
-      var seeded = (data.PAYMENTS || []).concat(extraDue).map(normalizePayment);
-      fb.localDb.saveAll(fb.COLLECTIONS.PAYMENTS, seeded, { localOnly: true });
-      return seeded;
-    }
-    return existing.map(normalizePayment);
+    var extraDue = [
+      {
+        id: 'pay_006',
+        tenant_id: 'demo-tenant',
+        store_id: 'MAG-A',
+        invoice_ref: 'FAC-2026-2006',
+        order_ref: 'CMD-2026-1047',
+        client_id: 'cli_002',
+        client_name: 'Youssef El Idrissi',
+        amount_mad: 2100,
+        payment_method: 'Chèque',
+        paid_at: '2026-12-28',
+        status: 'En retard'
+      },
+      {
+        id: 'pay_007',
+        tenant_id: 'demo-tenant',
+        store_id: 'MAG-B',
+        invoice_ref: 'FAC-2026-2007',
+        order_ref: 'CMD-2026-1045',
+        client_id: 'cli_004',
+        client_name: 'Karim Chraibi',
+        amount_mad: 1200,
+        payment_method: 'TPE',
+        paid_at: '2026-12-29',
+        status: 'Échéance due'
+      }
+    ];
+    var seeded = (data.PAYMENTS || []).concat(extraDue).map(normalizePayment);
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.PAYMENTS, seeded).map(normalizePayment);
   }
 
   function getClientsList() {
@@ -119,12 +114,7 @@
     if (!fb || !fb.localDb) {
       return (data.CLIENTS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
-      return (data.CLIENTS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function generateNextInvoiceRef(allPayments) {

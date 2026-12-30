@@ -216,13 +216,9 @@
     if (!fb || !fb.localDb) {
       return (data.ORDERS || []).map(normalizeOrder);
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.ORDERS);
-    if (!existing || existing.length === 0) {
-      var seeded = (data.ORDERS || []).map(normalizeOrder);
-      fb.localDb.saveAll(fb.COLLECTIONS.ORDERS, seeded, { localOnly: true });
-      return seeded;
-    }
-    return existing.map(normalizeOrder);
+    return fb.localDb
+      .seedIfEmpty(fb.COLLECTIONS.ORDERS, (data.ORDERS || []).map(normalizeOrder))
+      .map(normalizeOrder);
   }
 
   function getPrescriptionOrders() {
@@ -270,12 +266,7 @@
     if (!fb || !fb.localDb) {
       return (data.CLIENTS || []).slice();
     }
-    var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
-    if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
-      return (data.CLIENTS || []).slice();
-    }
-    return existing;
+    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
   }
 
   function generateNextOrderRef(allOrders) {
