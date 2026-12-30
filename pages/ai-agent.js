@@ -1143,8 +1143,8 @@
               var interim = '';
               function normalizeVoiceNewlines(txt) {
                 return String(txt || '')
-                  .replace(/(?:^|\s)(?:aller\s+|retour\s+|passe\s+|passer\s+)?[àa]\s+la\s+(?:ligne|libne|line)[.,;:!?]*(?=\s|$)/gi, '\n')
-                  .replace(/(?:^|\s)nouvelle\s+ligne[.,;:!?]*(?=\s|$)/gi, '\n')
+                  .replace(/(?:^|[\s,.;:!?]+)(?:(?:aller|retour(?:ner)?|passe[rz]?|mets?|mettre|revenir|reviens)\s+)?[àa]\s+la\s+(?:ligne|lignes|libne|line|linge)[.,;:!?]*(?=\s|$)/gi, '\n')
+                  .replace(/(?:^|[\s,.;:!?]+)(?:(?:à\s+l['’])?alin[ée]a|(?:nouvelle|saut\s+de)\s+ligne)[.,;:!?]*(?=\s|$)/gi, '\n')
                   .replace(/[ \t]*\n[ \t]*/g, '\n')
                   .replace(/^[ \t]+/, '');
               }

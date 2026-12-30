@@ -398,9 +398,21 @@
       });
     }
 
+    function normalizeVoiceNewlines(txt) {
+      return String(txt || '')
+        .replace(/(?:^|[\s,.;:!?]+)(?:(?:aller|retour(?:ner)?|passe[rz]?|mets?|mettre|revenir|reviens)\s+)?[àa]\s+la\s+(?:ligne|lignes|libne|line|linge)[.,;:!?]*(?=\s|$)/gi, '\n')
+        .replace(/(?:^|[\s,.;:!?]+)(?:(?:à\s+l['’])?alin[ée]a|(?:nouvelle|saut\s+de)\s+ligne)[.,;:!?]*(?=\s|$)/gi, '\n')
+        .replace(/[ \t]*\n[ \t]*/g, '\n')
+        .replace(/^[ \t]+/, '');
+    }
+
     var inputEl = root.querySelector('[data-aib-input]');
     if (inputEl) {
       inputEl.addEventListener('input', function () {
+        var norm = normalizeVoiceNewlines(inputEl.value);
+        if (norm !== inputEl.value) {
+          inputEl.value = norm;
+        }
         st.promptText = inputEl.value;
       });
     }
@@ -639,7 +651,7 @@
           return r ? r.querySelector('[data-aib-input]') : null;
         };
 
-        var committedText = st.promptText ? st.promptText.trim() : '';
+        var committedText = st.promptText ? st.promptText.replace(/^[ \t]+|[ \t]+$/g, '') : '';
         st.wantListening = true;
         st.micNotice = '';
 
@@ -660,13 +672,6 @@
 
             rec.onresult = function (ev) {
               var interim = '';
-              function normalizeVoiceNewlines(txt) {
-                return String(txt || '')
-                  .replace(/(?:^|\s)(?:aller\s+|retour\s+|passe\s+|passer\s+)?[àa]\s+la\s+(?:ligne|libne|line)[.,;:!?]*(?=\s|$)/gi, '\n')
-                  .replace(/(?:^|\s)nouvelle\s+ligne[.,;:!?]*(?=\s|$)/gi, '\n')
-                  .replace(/[ \t]*\n[ \t]*/g, '\n')
-                  .replace(/^[ \t]+/, '');
-              }
               function appendSpoken(base, segText) {
                 var cleanSeg = String(segText || '').replace(/^[ \t]+|[ \t]+$/g, '');
                 if (!cleanSeg) return base;
