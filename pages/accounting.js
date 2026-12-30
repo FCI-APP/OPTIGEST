@@ -60,7 +60,7 @@
     }
     var existing = fb.localDb.getAll(collectionName);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(collectionName, seedArray || []);
+      fb.localDb.saveAll(collectionName, seedArray || [], { localOnly: true });
       return (seedArray || []).slice();
     }
     return existing;

@@ -1,17 +1,21 @@
 /* ==========================================================================
-   OPTIGEST v3.0 — Client Firebase & Mode Développement sans connexion
+   OPTIGEST v3.0 — Client Firebase & Synchronisation Temps Réel (onSnapshot)
    - Passer DEV_MODE_BYPASS_AUTH à false à la fin du projet pour réactiver
-     Firebase Auth, Cloud Firestore et le contrôle multi-tenant / Super Admin.
-   - Tant que DEV_MODE_BYPASS_AUTH === true :
-     * Aucun appel bloquant à Firebase Auth (identitytoolkit) ni Firestore.
-     * Profil local actif (super_admin, tenant_id: "demo-tenant", status: "active").
-     * Couche de données temporaire sur localStorage (CRUD complet sans erreur réseau).
+     l'écran de connexion Firebase Auth et le contrôle multi-tenant strict.
+   - Synchronisation temps réel Cloud Firestore (onSnapshot) active sur les
+     collections métier filtrées par store_id :
+     prescriptions, orders, products (#inventory), deliveries, payments,
+     clients, reminders, client_ledger, supplier_payments.
+   - Toute création, modification ou suppression est écrite dans Firestore et
+     répercutée instantanément entre PC et téléphone connectés au même storeId.
+   - Cache miroir localStorage + persistance hors-ligne Firestore pour un
+     affichage instantané sans perte de données en cas de coupure réseau.
    ========================================================================== */
 
 (function () {
   'use strict';
 
-  // >>> PASSER À false À LA FIN POUR RÉACTIVER AUTH + FIRESTORE + SÉCURITÉ <<<
+  // >>> PASSER À false À LA FIN POUR RÉACTIVER L'ÉCRAN AUTH STRICT <<<
   const DEV_MODE_BYPASS_AUTH = true;
 
   var COLLECTIONS = {
@@ -25,8 +29,23 @@
     ORDERS: 'orders',
     PAYMENTS: 'payments',
     DELIVERIES: 'deliveries',
-    REMINDERS: 'reminders'
+    REMINDERS: 'reminders',
+    CLIENT_LEDGER: 'client_ledger',
+    SUPPLIER_PAYMENTS: 'supplier_payments'
   };
+
+  // Collections métier écoutées en temps réel via onSnapshot par storeId
+  var SYNCED_COLLECTIONS = [
+    COLLECTIONS.PRESCRIPTIONS,
+    COLLECTIONS.ORDERS,
+    COLLECTIONS.PRODUCTS,
+    COLLECTIONS.DELIVERIES,
+    COLLECTIONS.PAYMENTS,
+    COLLECTIONS.CLIENTS,
+    COLLECTIONS.REMINDERS,
+    COLLECTIONS.CLIENT_LEDGER,
+    COLLECTIONS.SUPPLIER_PAYMENTS
+  ];
 
   const firebaseConfig = {
     apiKey: 'AIzaSyDyhjJXdgd8zpvn1lmPqvNTZqdUbNgS9pU',
@@ -63,21 +82,42 @@
   var appInstance = null;
   var authInstance = null;
   var dbInstance = null;
+  var persistenceAttempted = false;
+
+  // État des abonnements temps réel onSnapshot
+  var activeContext = {
+    tenantId: DEV_PROFILE.tenant_id,
+    storeId: DEV_PROFILE.store_id
+  };
+  var activeUnsubscribers = {};
+  var activeDataChangeCallback = null;
+  var cloudSyncedIdsByKey = {};
+  var demoSeedIdsCache = null;
+
+  var syncState = {
+    status: 'idle', // 'idle' | 'connecting' | 'connected' | 'permission-denied' | 'offline' | 'error'
+    lastSyncAt: null,
+    activeListeners: 0,
+    storeId: DEV_PROFILE.store_id,
+    errorCode: '',
+    errorMessage: ''
+  };
 
   // ==========================================================================
-  // COUCHE LOCALSTORAGE TEMPORAIRE (DEV_MODE_BYPASS_AUTH === true)
+  // UTILITAIRES CACHE LOCAL & ASSAINISSEMENT FIRESTORE
   // ==========================================================================
 
   function readLocalCollection(collectionName) {
     try {
       var raw = window.localStorage.getItem(LS_PREFIX + collectionName);
-      return raw ? JSON.parse(raw) : [];
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       return [];
     }
   }
 
-  function writeLocalCollection(collectionName, items) {
+  function writeLocalMirrorOnly(collectionName, items) {
     try {
       window.localStorage.setItem(LS_PREFIX + collectionName, JSON.stringify(items || []));
     } catch (e) {
@@ -89,66 +129,153 @@
     return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
   }
 
-  function createLocalRecord(collectionName, record) {
-    var items = readLocalCollection(collectionName);
-    var nowIso = new Date().toISOString();
-    var newItem = Object.assign(
-      {
-        id: generateLocalId(collectionName.slice(0, 3)),
-        tenant_id: DEV_PROFILE.tenant_id,
-        store_id: DEV_PROFILE.store_id,
-        created_at: nowIso,
-        updated_at: nowIso
-      },
-      record || {}
-    );
-    items.unshift(newItem);
-    writeLocalCollection(collectionName, items);
-    return Promise.resolve(newItem);
+  function sanitizeForFirestore(value) {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (value === null) {
+      return null;
+    }
+    if (typeof value === 'number') {
+      return isNaN(value) || !isFinite(value) ? 0 : value;
+    }
+    if (Array.isArray(value)) {
+      return value
+        .map(function (entry) {
+          var clean = sanitizeForFirestore(entry);
+          return clean === undefined ? null : clean;
+        });
+    }
+    if (typeof value === 'object') {
+      var out = {};
+      Object.keys(value).forEach(function (k) {
+        var cleanVal = sanitizeForFirestore(value[k]);
+        if (cleanVal !== undefined) {
+          out[k] = cleanVal;
+        }
+      });
+      return out;
+    }
+    return value;
   }
 
-  function updateLocalRecord(collectionName, id, patch) {
-    var items = readLocalCollection(collectionName);
-    var updated = null;
-    var next = items.map(function (item) {
-      if (item.id === id) {
-        updated = Object.assign({}, item, patch, { updated_at: new Date().toISOString() });
-        return updated;
-      }
-      return item;
+  function buildDemoSeedIdIndex() {
+    if (demoSeedIdsCache) {
+      return demoSeedIdsCache;
+    }
+    var data = window.OPTIGEST_DATA || {};
+    var map = {};
+    var mapping = [
+      [COLLECTIONS.CLIENTS, data.CLIENTS],
+      [COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS],
+      [COLLECTIONS.PRODUCTS, data.PRODUCTS],
+      [COLLECTIONS.ORDERS, data.ORDERS],
+      [COLLECTIONS.PAYMENTS, data.PAYMENTS],
+      [COLLECTIONS.DELIVERIES, data.DELIVERIES],
+      [COLLECTIONS.REMINDERS, data.REMINDERS],
+      [COLLECTIONS.CLIENT_LEDGER, data.CLIENT_LEDGER],
+      [COLLECTIONS.SUPPLIER_PAYMENTS, data.SUPPLIER_PAYMENTS]
+    ];
+    mapping.forEach(function (pair) {
+      var set = {};
+      (pair[1] || []).forEach(function (item) {
+        if (item && item.id) {
+          set[item.id] = true;
+        }
+      });
+      map[pair[0]] = set;
     });
-    writeLocalCollection(collectionName, next);
-    return Promise.resolve(updated);
+    // Paiements démo additionnels définis dans pages/payments.js
+    if (map[COLLECTIONS.PAYMENTS]) {
+      map[COLLECTIONS.PAYMENTS].pay_006 = true;
+      map[COLLECTIONS.PAYMENTS].pay_007 = true;
+    }
+    demoSeedIdsCache = map;
+    return map;
   }
 
-  function deleteLocalRecord(collectionName, id) {
-    var items = readLocalCollection(collectionName).filter(function (item) {
-      return item.id !== id;
-    });
-    writeLocalCollection(collectionName, items);
-    return Promise.resolve(true);
+  function isDemoSeedId(collectionName, id) {
+    if (!id) {
+      return false;
+    }
+    var idx = buildDemoSeedIdIndex();
+    return Boolean(idx[collectionName] && idx[collectionName][id]);
+  }
+
+  function emitSyncStatus() {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('optigest:sync-status', {
+          detail: Object.assign({}, syncState)
+        })
+      );
+    } catch (e) {
+      // Ignore if CustomEvent unavailable
+    }
+  }
+
+  function emitDataSyncEvent(detail) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('optigest:data-sync', {
+          detail: detail || {}
+        })
+      );
+    } catch (e) {
+      // Ignore
+    }
+  }
+
+  function isSyncedCollection(collectionName) {
+    return SYNCED_COLLECTIONS.indexOf(collectionName) !== -1;
+  }
+
+  function resolveWriteContext(record) {
+    var fallbackStore =
+      activeContext.storeId && activeContext.storeId !== 'ALL'
+        ? activeContext.storeId
+        : DEV_PROFILE.store_id;
+    return {
+      tenant_id: (record && record.tenant_id) || activeContext.tenantId || DEV_PROFILE.tenant_id,
+      store_id: (record && record.store_id && record.store_id !== 'ALL') ? record.store_id : fallbackStore
+    };
   }
 
   // ==========================================================================
-  // INITIALISATION FIREBASE (ACTIVE UNIQUEMENT SI !DEV_MODE_BYPASS_AUTH)
+  // INITIALISATION FIREBASE (FIRESTORE ACTIF POUR SYNCHRO TEMPS RÉEL PC/MOBILE)
   // ==========================================================================
 
   function ensureInitialized() {
-    if (DEV_MODE_BYPASS_AUTH || DEMO_MODE) {
+    if (!hasFirebaseConfig || rawConfig.DEMO_MODE === true) {
       return false;
     }
-    if (appInstance && authInstance && dbInstance) {
+    if (appInstance && dbInstance) {
       return true;
     }
     if (!window.firebase || typeof window.firebase.initializeApp !== 'function') {
       return false;
     }
-    appInstance = window.firebase.apps && window.firebase.apps.length > 0
-      ? window.firebase.app()
-      : window.firebase.initializeApp(activeConfig);
-    authInstance = window.firebase.auth();
-    dbInstance = window.firebase.firestore();
-    return true;
+    try {
+      appInstance =
+        window.firebase.apps && window.firebase.apps.length > 0
+          ? window.firebase.app()
+          : window.firebase.initializeApp(activeConfig);
+      if (typeof window.firebase.auth === 'function') {
+        authInstance = window.firebase.auth();
+      }
+      if (typeof window.firebase.firestore === 'function') {
+        dbInstance = window.firebase.firestore();
+        if (!persistenceAttempted && typeof dbInstance.enablePersistence === 'function') {
+          persistenceAttempted = true;
+          dbInstance.enablePersistence({ synchronizeTabs: true }).catch(function () {
+            // Mode navigation privée ou multi-onglet non supporté : repli mémoire silencieux
+          });
+        }
+      }
+      return Boolean(dbInstance);
+    } catch (err) {
+      return false;
+    }
   }
 
   function isBypassAuth() {
@@ -166,12 +293,535 @@
     return ensureInitialized() ? authInstance : null;
   }
 
-  function getDb() {
-    if (DEV_MODE_BYPASS_AUTH) {
-      return null;
+  function getCloudAuth() {
+    return ensureInitialized() ? authInstance : null;
+  }
+
+  function getCloudUser() {
+    var auth = getCloudAuth();
+    return auth ? auth.currentUser : null;
+  }
+
+  function onCloudAuthStateChanged(callback) {
+    var auth = getCloudAuth();
+    if (!auth) {
+      return function () {};
     }
+    return auth.onAuthStateChanged(callback);
+  }
+
+  function signInCloudSync(email, password) {
+    var auth = getCloudAuth();
+    if (!auth) {
+      return Promise.reject(new Error('Firebase Auth non initialisé.'));
+    }
+    return auth.signInWithEmailAndPassword(email, password);
+  }
+
+  function signOutCloudSync() {
+    var auth = getCloudAuth();
+    if (!auth) {
+      return Promise.resolve();
+    }
+    return auth.signOut();
+  }
+
+  function getDb() {
     return ensureInitialized() ? dbInstance : null;
   }
+
+  function getSyncStatus() {
+    return Object.assign({}, syncState);
+  }
+
+  // ==========================================================================
+  // ÉCRITURE DIRECTE DANS CLOUD FIRESTORE (WRITE-THROUGH)
+  // ==========================================================================
+
+  function pushDocToFirestore(collectionName, docRecord) {
+    if (!isSyncedCollection(collectionName) || !docRecord || !docRecord.id) {
+      return Promise.resolve(false);
+    }
+    var db = getDb();
+    if (!db) {
+      return Promise.resolve(false);
+    }
+    var ctx = resolveWriteContext(docRecord);
+    var payload = sanitizeForFirestore(
+      Object.assign({}, docRecord, {
+        id: String(docRecord.id),
+        tenant_id: ctx.tenant_id,
+        store_id: ctx.store_id,
+        updated_at: docRecord.updated_at || new Date().toISOString(),
+        _deleted: false
+      })
+    );
+    return db
+      .collection(collectionName)
+      .doc(String(docRecord.id))
+      .set(payload, { merge: true })
+      .then(function () {
+        if (syncState.status !== 'connected') {
+          syncState.status = 'connected';
+          syncState.errorCode = '';
+          syncState.errorMessage = '';
+        }
+        syncState.lastSyncAt = new Date().toISOString();
+        emitSyncStatus();
+        return true;
+      })
+      .catch(function (err) {
+        if (err && err.code === 'permission-denied') {
+          syncState.status = 'permission-denied';
+          syncState.errorCode = 'permission-denied';
+          syncState.errorMessage = 'Règles Firestore : connexion requise pour synchroniser.';
+          emitSyncStatus();
+        }
+        return false;
+      });
+  }
+
+  function deleteDocFromFirestore(collectionName, id, existingItem) {
+    if (!isSyncedCollection(collectionName) || !id) {
+      return Promise.resolve(false);
+    }
+    var db = getDb();
+    if (!db) {
+      return Promise.resolve(false);
+    }
+    var docId = String(id);
+    // En mode DEV avec jeux démo locaux, marquer les fiches démo supprimées via tombstone
+    // afin que tous les appareils masquent aussi cette fiche en temps réel.
+    if (DEV_MODE_BYPASS_AUTH && isDemoSeedId(collectionName, docId)) {
+      var ctx = resolveWriteContext(existingItem || {});
+      var tombstone = sanitizeForFirestore({
+        id: docId,
+        tenant_id: ctx.tenant_id,
+        store_id: ctx.store_id,
+        _deleted: true,
+        updated_at: new Date().toISOString()
+      });
+      return db
+        .collection(collectionName)
+        .doc(docId)
+        .set(tombstone, { merge: true })
+        .then(function () {
+          syncState.lastSyncAt = new Date().toISOString();
+          emitSyncStatus();
+          return true;
+        })
+        .catch(function () {
+          return false;
+        });
+    }
+
+    return db
+      .collection(collectionName)
+      .doc(docId)
+      .delete()
+      .then(function () {
+        syncState.lastSyncAt = new Date().toISOString();
+        emitSyncStatus();
+        return true;
+      })
+      .catch(function (err) {
+        if (err && err.code === 'permission-denied') {
+          syncState.status = 'permission-denied';
+          syncState.errorCode = 'permission-denied';
+          syncState.errorMessage = 'Règles Firestore : connexion requise pour synchroniser.';
+          emitSyncStatus();
+        }
+        return false;
+      });
+  }
+
+  // ==========================================================================
+  // ÉCOUTEURS TEMPS RÉEL FIRESTORE (onSnapshot FILTRÉS PAR storeId)
+  // ==========================================================================
+
+  function handleRemoteSnapshot(collectionName, tenantId, storeId, snapshot) {
+    var key = collectionName + '::' + tenantId + '::' + storeId;
+    var remoteDocs = snapshot.docs.map(function (doc) {
+      var d = doc.data() || {};
+      return Object.assign({}, d, { id: doc.id });
+    });
+
+    var deletedSet = {};
+    var activeRemoteDocs = [];
+    var nextCloudIds = {};
+
+    remoteDocs.forEach(function (doc) {
+      nextCloudIds[doc.id] = true;
+      if (doc._deleted === true) {
+        deletedSet[doc.id] = true;
+      } else {
+        activeRemoteDocs.push(doc);
+      }
+    });
+
+    var prevCloudIds = cloudSyncedIdsByKey[key] || {};
+    var currentItems = readLocalCollection(collectionName);
+    var nextItems;
+
+    if (!DEV_MODE_BYPASS_AUTH) {
+      // Mode Production strict : Firestore est l'unique source de vérité pour ce storeId
+      var outsideScope = currentItems.filter(function (item) {
+        var sameTenant = !tenantId || item.tenant_id === tenantId;
+        var sameStore = storeId === 'ALL' || item.store_id === storeId;
+        return !(sameTenant && sameStore);
+      });
+      nextItems = activeRemoteDocs.concat(outsideScope);
+    } else {
+      // Mode Développement hybride : fusion temps réel (les docs Firestore priment toujours)
+      var remoteById = {};
+      activeRemoteDocs.forEach(function (doc) {
+        remoteById[doc.id] = doc;
+      });
+
+      var keptLocal = [];
+      currentItems.forEach(function (item) {
+        if (!item || !item.id) {
+          return;
+        }
+        // Supprimé via tombstone
+        if (deletedSet[item.id]) {
+          return;
+        }
+        // Supprimé définitivement de Firestore par un autre appareil
+        if (prevCloudIds[item.id] && !nextCloudIds[item.id]) {
+          return;
+        }
+        // Mis à jour depuis Firestore
+        if (remoteById[item.id]) {
+          keptLocal.push(remoteById[item.id]);
+          delete remoteById[item.id];
+        } else {
+          keptLocal.push(item);
+        }
+      });
+
+      // Nouveaux documents créés sur un autre appareil (PC -> Mobile ou Mobile -> PC)
+      var newlyArrived = Object.keys(remoteById).map(function (id) {
+        return remoteById[id];
+      });
+      newlyArrived.sort(function (a, b) {
+        return String(b.updated_at || b.created_at || '').localeCompare(
+          String(a.updated_at || a.created_at || '')
+        );
+      });
+
+      nextItems = newlyArrived.concat(keptLocal);
+    }
+
+    cloudSyncedIdsByKey[key] = nextCloudIds;
+
+    var prevJson = JSON.stringify(currentItems);
+    var nextJson = JSON.stringify(nextItems);
+    var hasChanged = prevJson !== nextJson;
+
+    if (hasChanged) {
+      writeLocalMirrorOnly(collectionName, nextItems);
+    }
+
+    syncState.status = snapshot.metadata && snapshot.metadata.fromCache && navigator.onLine === false
+      ? 'offline'
+      : 'connected';
+    syncState.lastSyncAt = new Date().toISOString();
+    syncState.errorCode = '';
+    syncState.errorMessage = '';
+    emitSyncStatus();
+
+    if (hasChanged || !DEV_MODE_BYPASS_AUTH) {
+      var detail = {
+        collection: collectionName,
+        tenantId: tenantId,
+        storeId: storeId,
+        count: activeRemoteDocs.length,
+        fromCache: Boolean(snapshot.metadata && snapshot.metadata.fromCache),
+        hasPendingWrites: Boolean(snapshot.metadata && snapshot.metadata.hasPendingWrites),
+        changed: hasChanged
+      };
+      emitDataSyncEvent(detail);
+      if (typeof activeDataChangeCallback === 'function') {
+        activeDataChangeCallback(detail);
+      }
+    }
+  }
+
+  function handleSnapshotError(collectionName, err) {
+    var code = (err && err.code) || 'unknown';
+    if (code === 'permission-denied') {
+      syncState.status = 'permission-denied';
+      syncState.errorCode = code;
+      syncState.errorMessage = 'Règles Firestore : accès non autorisé sans connexion.';
+    } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      syncState.status = 'offline';
+      syncState.errorCode = 'offline';
+      syncState.errorMessage = 'Hors ligne — cache local actif.';
+    } else {
+      syncState.status = 'error';
+      syncState.errorCode = code;
+      syncState.errorMessage = (err && err.message) || 'Erreur de synchronisation Firestore.';
+    }
+    emitSyncStatus();
+  }
+
+  function unsubscribeAllCollections() {
+    Object.keys(activeUnsubscribers).forEach(function (col) {
+      try {
+        if (typeof activeUnsubscribers[col] === 'function') {
+          activeUnsubscribers[col]();
+        }
+      } catch (e) {
+        // Ignore
+      }
+    });
+    activeUnsubscribers = {};
+    syncState.activeListeners = 0;
+  }
+
+  function subscribeCollection(collectionName, tenantId, storeId, callback) {
+    var db = getDb();
+    var effectiveTenant = tenantId || activeContext.tenantId || DEV_PROFILE.tenant_id;
+    var effectiveStore = storeId || activeContext.storeId || DEV_PROFILE.store_id;
+
+    if (!db) {
+      return function () {};
+    }
+
+    var ref = db.collection(collectionName).where('tenant_id', '==', effectiveTenant);
+    if (effectiveStore && effectiveStore !== 'ALL') {
+      ref = ref.where('store_id', '==', effectiveStore);
+    }
+
+    return ref.onSnapshot(
+      function (snapshot) {
+        handleRemoteSnapshot(collectionName, effectiveTenant, effectiveStore, snapshot);
+        if (typeof callback === 'function') {
+          callback(
+            readLocalCollection(collectionName).filter(function (item) {
+              var matchTenant = !effectiveTenant || item.tenant_id === effectiveTenant;
+              var matchStore = !effectiveStore || effectiveStore === 'ALL' || item.store_id === effectiveStore;
+              return matchTenant && matchStore;
+            }),
+            snapshot
+          );
+        }
+      },
+      function (err) {
+        handleSnapshotError(collectionName, err);
+      }
+    );
+  }
+
+  function subscribeStoreCollections(tenantId, storeId, onChange) {
+    unsubscribeAllCollections();
+
+    var effectiveTenant = tenantId || DEV_PROFILE.tenant_id;
+    var effectiveStore = storeId || DEV_PROFILE.store_id;
+    activeContext = {
+      tenantId: effectiveTenant,
+      storeId: effectiveStore
+    };
+    activeDataChangeCallback = typeof onChange === 'function' ? onChange : null;
+
+    var db = getDb();
+    syncState.storeId = effectiveStore;
+
+    if (!db) {
+      syncState.status = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'idle';
+      syncState.activeListeners = 0;
+      emitSyncStatus();
+      return unsubscribeAllCollections;
+    }
+
+    syncState.status = 'connecting';
+    syncState.errorCode = '';
+    syncState.errorMessage = '';
+    emitSyncStatus();
+
+    SYNCED_COLLECTIONS.forEach(function (col) {
+      var ref = db.collection(col).where('tenant_id', '==', effectiveTenant);
+      if (effectiveStore && effectiveStore !== 'ALL') {
+        ref = ref.where('store_id', '==', effectiveStore);
+      }
+      activeUnsubscribers[col] = ref.onSnapshot(
+        function (snapshot) {
+          handleRemoteSnapshot(col, effectiveTenant, effectiveStore, snapshot);
+        },
+        function (err) {
+          handleSnapshotError(col, err);
+        }
+      );
+    });
+
+    syncState.activeListeners = SYNCED_COLLECTIONS.length;
+    emitSyncStatus();
+    return unsubscribeAllCollections;
+  }
+
+  // Synchronisation instantanée entre onglets du même navigateur (même hors ligne)
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', function (event) {
+      if (!event || !event.key || event.key.indexOf(LS_PREFIX) !== 0) {
+        return;
+      }
+      var col = event.key.slice(LS_PREFIX.length);
+      if (!isSyncedCollection(col)) {
+        return;
+      }
+      var detail = {
+        collection: col,
+        tenantId: activeContext.tenantId,
+        storeId: activeContext.storeId,
+        source: 'storage-tab',
+        changed: true
+      };
+      emitDataSyncEvent(detail);
+      if (typeof activeDataChangeCallback === 'function') {
+        activeDataChangeCallback(detail);
+      }
+    });
+  }
+
+  // ==========================================================================
+  // COUCHE CRUD UNIFIÉE (MIROIR LOCAL + ÉCRITURE IMMÉDIATE CLOUD FIRESTORE)
+  // ==========================================================================
+
+  function writeLocalCollection(collectionName, items, options) {
+    var opts = options || {};
+    var nextList = Array.isArray(items) ? items : [];
+
+    // Seed initial purement local : ne jamais écraser Firestore avec des données démo
+    if (opts.localOnly === true) {
+      writeLocalMirrorOnly(collectionName, nextList);
+      return;
+    }
+
+    var prevList = readLocalCollection(collectionName);
+    var prevById = {};
+    prevList.forEach(function (item) {
+      if (item && item.id) {
+        prevById[item.id] = item;
+      }
+    });
+
+    var nextById = {};
+    var nowIso = new Date().toISOString();
+    var normalizedNext = nextList.map(function (item) {
+      if (!item || typeof item !== 'object') {
+        return item;
+      }
+      var ctx = resolveWriteContext(item);
+      var id = item.id || generateLocalId(collectionName.slice(0, 3));
+      var enriched = Object.assign(
+        {
+          id: id,
+          tenant_id: ctx.tenant_id,
+          store_id: ctx.store_id,
+          created_at: item.created_at || nowIso,
+          updated_at: item.updated_at || nowIso
+        },
+        item,
+        { id: id }
+      );
+      nextById[id] = enriched;
+      return enriched;
+    });
+
+    writeLocalMirrorOnly(collectionName, normalizedNext);
+
+    // Synchroniser le différentiel exact avec Cloud Firestore
+    if (isSyncedCollection(collectionName) && getDb()) {
+      Object.keys(nextById).forEach(function (id) {
+        var prevItem = prevById[id];
+        var nextItem = nextById[id];
+        if (!prevItem || JSON.stringify(prevItem) !== JSON.stringify(nextItem)) {
+          pushDocToFirestore(collectionName, nextItem);
+        }
+      });
+
+      Object.keys(prevById).forEach(function (id) {
+        if (!nextById[id]) {
+          deleteDocFromFirestore(collectionName, id, prevById[id]);
+        }
+      });
+    }
+  }
+
+  function createLocalRecord(collectionName, record) {
+    var items = readLocalCollection(collectionName);
+    var nowIso = new Date().toISOString();
+    var ctx = resolveWriteContext(record || {});
+    var newItem = Object.assign(
+      {
+        id: (record && record.id) || generateLocalId(collectionName.slice(0, 3)),
+        tenant_id: ctx.tenant_id,
+        store_id: ctx.store_id,
+        created_at: nowIso,
+        updated_at: nowIso
+      },
+      record || {}
+    );
+    items.unshift(newItem);
+    writeLocalMirrorOnly(collectionName, items);
+    pushDocToFirestore(collectionName, newItem);
+    return Promise.resolve(newItem);
+  }
+
+  function updateLocalRecord(collectionName, id, patch) {
+    var items = readLocalCollection(collectionName);
+    var updated = null;
+    var nowIso = new Date().toISOString();
+    var next = items.map(function (item) {
+      if (item.id === id) {
+        var ctx = resolveWriteContext(Object.assign({}, item, patch || {}));
+        updated = Object.assign({}, item, patch, {
+          tenant_id: ctx.tenant_id,
+          store_id: ctx.store_id,
+          updated_at: nowIso
+        });
+        return updated;
+      }
+      return item;
+    });
+    if (!updated && id) {
+      var fallbackCtx = resolveWriteContext(patch || {});
+      updated = Object.assign(
+        {
+          id: id,
+          tenant_id: fallbackCtx.tenant_id,
+          store_id: fallbackCtx.store_id,
+          created_at: nowIso,
+          updated_at: nowIso
+        },
+        patch || {}
+      );
+      next.unshift(updated);
+    }
+    writeLocalMirrorOnly(collectionName, next);
+    if (updated) {
+      pushDocToFirestore(collectionName, updated);
+    }
+    return Promise.resolve(updated);
+  }
+
+  function deleteLocalRecord(collectionName, id) {
+    var existing = readLocalCollection(collectionName);
+    var targetItem = existing.find(function (item) {
+      return item && item.id === id;
+    });
+    var items = existing.filter(function (item) {
+      return item && item.id !== id;
+    });
+    writeLocalMirrorOnly(collectionName, items);
+    deleteDocFromFirestore(collectionName, id, targetItem);
+    return Promise.resolve(true);
+  }
+
+  // ==========================================================================
+  // AUTHENTIFICATION & CONTEXTE MULTI-MAGASIN
+  // ==========================================================================
 
   function onAuthStateChanged(callback) {
     if (DEV_MODE_BYPASS_AUTH) {
@@ -205,6 +855,7 @@
     if (DEV_MODE_BYPASS_AUTH) {
       return Promise.resolve();
     }
+    unsubscribeAllCollections();
     var auth = getAuth();
     if (!auth) {
       return Promise.resolve();
@@ -296,28 +947,21 @@
     };
   }
 
-  async function queryStoreCollection(collectionName, tenantId, storeId) {
-    if (DEV_MODE_BYPASS_AUTH) {
-      var localItems = readLocalCollection(collectionName);
-      return localItems.filter(function (item) {
-        var matchTenant = !tenantId || item.tenant_id === tenantId;
-        var matchStore = !storeId || storeId === 'ALL' || item.store_id === storeId;
-        return matchTenant && matchStore;
-      });
-    }
-
-    var db = getDb();
-    if (!db || !tenantId) {
-      return [];
-    }
-    var ref = db.collection(collectionName).where('tenant_id', '==', tenantId);
-    if (storeId && storeId !== 'ALL') {
-      ref = ref.where('store_id', '==', storeId);
-    }
-    var snap = await ref.get();
-    return snap.docs.map(function (doc) {
-      return Object.assign({ id: doc.id }, doc.data());
+  // Lecture synchronisée depuis le miroir alimenté en temps réel par onSnapshot
+  function queryStoreCollectionSync(collectionName, tenantId, storeId) {
+    var localItems = readLocalCollection(collectionName);
+    return localItems.filter(function (item) {
+      if (!item || item._deleted === true) {
+        return false;
+      }
+      var matchTenant = !tenantId || item.tenant_id === tenantId;
+      var matchStore = !storeId || storeId === 'ALL' || item.store_id === storeId;
+      return matchTenant && matchStore;
     });
+  }
+
+  async function queryStoreCollection(collectionName, tenantId, storeId) {
+    return queryStoreCollectionSync(collectionName, tenantId, storeId);
   }
 
   function formatDateYmd(dateObj) {
@@ -341,22 +985,15 @@
     return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
   }
 
-  async function fetchDashboardData(tenantId, storeId, periodDays, storesList) {
+  function computeDashboardDataFromCache(tenantId, storeId, periodDays, storesList) {
     var formatMad = window.OPTIGEST_DATA.formatMad;
     var todayYmd = formatDateYmd(new Date());
     var daysCount = periodDays === 14 ? 14 : 7;
 
-    var results = await Promise.all([
-      queryStoreCollection(COLLECTIONS.ORDERS, tenantId, storeId),
-      queryStoreCollection(COLLECTIONS.PAYMENTS, tenantId, storeId),
-      queryStoreCollection(COLLECTIONS.DELIVERIES, tenantId, storeId),
-      queryStoreCollection(COLLECTIONS.PRODUCTS, tenantId, storeId)
-    ]);
-
-    var orders = results[0];
-    var payments = results[1];
-    var deliveries = results[2];
-    var products = results[3];
+    var orders = queryStoreCollectionSync(COLLECTIONS.ORDERS, tenantId, storeId);
+    var payments = queryStoreCollectionSync(COLLECTIONS.PAYMENTS, tenantId, storeId);
+    var deliveries = queryStoreCollectionSync(COLLECTIONS.DELIVERIES, tenantId, storeId);
+    var products = queryStoreCollectionSync(COLLECTIONS.PRODUCTS, tenantId, storeId);
 
     var storeMap = {};
     (storesList || []).forEach(function (s) {
@@ -368,11 +1005,12 @@
     });
 
     var todayOrders = activeOrders.filter(function (o) {
-      return o.order_date === todayYmd;
+      var oDate = o.order_date || o.visit_date || '';
+      return oDate === todayYmd;
     });
 
     var todaySalesMad = todayOrders.reduce(function (sum, o) {
-      return sum + Number(o.total_mad || 0);
+      return sum + Number(o.total_mad != null ? o.total_mad : o.totalMad || 0);
     }, 0);
 
     var todayPaymentsMad = payments
@@ -384,7 +1022,7 @@
       }, 0);
 
     var readyCount = activeOrders.filter(function (o) {
-      return o.status === 'Prête';
+      return o.status === 'Prête' || o.status === 'Prête en magasin';
     }).length;
 
     var todayDeliveries = deliveries.filter(function (d) {
@@ -395,10 +1033,15 @@
     }).length;
 
     var dueOrders = activeOrders.filter(function (o) {
-      return Number(o.due_mad || Math.max(Number(o.total_mad || 0) - Number(o.paid_mad || 0), 0)) > 0;
+      var total = Number(o.total_mad != null ? o.total_mad : o.totalMad || 0);
+      var paid = Number(o.paid_mad != null ? o.paid_mad : o.paidMad || 0);
+      var due = o.due_mad != null ? Number(o.due_mad) : o.dueMad != null ? Number(o.dueMad) : Math.max(total - paid, 0);
+      return due > 0;
     });
     var dueTotalMad = dueOrders.reduce(function (sum, o) {
-      var due = o.due_mad != null ? Number(o.due_mad) : Math.max(Number(o.total_mad || 0) - Number(o.paid_mad || 0), 0);
+      var total = Number(o.total_mad != null ? o.total_mad : o.totalMad || 0);
+      var paid = Number(o.paid_mad != null ? o.paid_mad : o.paidMad || 0);
+      var due = o.due_mad != null ? Number(o.due_mad) : o.dueMad != null ? Number(o.dueMad) : Math.max(total - paid, 0);
       return sum + due;
     }, 0);
     var blockedCount = dueOrders.filter(function (o) {
@@ -417,7 +1060,7 @@
         label: 'Ventes du jour',
         value: formatMad(todaySalesMad),
         detail: todayOrders.length + ' dossier(s) enregistré(s)',
-        statusText: 'Données Firestore',
+        statusText: 'Sync temps réel',
         statusTone: 'success',
         cardTone: 'primary',
         icon: 'sales'
@@ -483,10 +1126,10 @@
       chartLabels.push(formatDateShort(ymd));
       var daySum = activeOrders
         .filter(function (o) {
-          return o.order_date === ymd;
+          return (o.order_date || o.visit_date || '') === ymd;
         })
         .reduce(function (sum, o) {
-          return sum + Number(o.total_mad || 0);
+          return sum + Number(o.total_mad != null ? o.total_mad : o.totalMad || 0);
         }, 0);
       chartValues.push(daySum);
     }
@@ -494,22 +1137,26 @@
     var recentOrders = activeOrders
       .slice()
       .sort(function (a, b) {
-        return String(b.order_date || '').localeCompare(String(a.order_date || ''));
+        return String(b.order_date || b.visit_date || b.updated_at || '').localeCompare(
+          String(a.order_date || a.visit_date || a.updated_at || '')
+        );
       })
       .slice(0, 20)
       .map(function (o) {
-        var dueMad = o.due_mad != null ? Number(o.due_mad) : Math.max(Number(o.total_mad || 0) - Number(o.paid_mad || 0), 0);
+        var totalMad = Number(o.total_mad != null ? o.total_mad : o.totalMad || 0);
+        var paidMad = Number(o.paid_mad != null ? o.paid_mad : o.paidMad || 0);
+        var dueMad = o.due_mad != null ? Number(o.due_mad) : o.dueMad != null ? Number(o.dueMad) : Math.max(totalMad - paidMad, 0);
         var dueState = dueMad <= 0 ? 'zero' : o.is_blocked ? 'blocked' : 'pending';
         return {
-          ref: o.order_ref || o.id,
-          client: o.client_name || 'Client',
-          equipment: o.equipment_summary || '',
-          storeId: o.store_id,
-          storeName: storeMap[o.store_id] || o.store_id,
-          totalMad: Number(o.total_mad || 0),
+          ref: o.order_ref || o.ref || o.id,
+          client: o.client_name || o.client || 'Client',
+          equipment: o.equipment_summary || o.equipment || '',
+          storeId: o.store_id || o.storeId,
+          storeName: storeMap[o.store_id] || o.storeName || o.store_id,
+          totalMad: totalMad,
           dueMad: dueMad,
           dueState: dueState,
-          date: formatDateFr(o.order_date),
+          date: o.order_date ? formatDateFr(o.order_date) : o.date || '',
           status: o.status || 'Avance payée'
         };
       });
@@ -522,25 +1169,48 @@
     };
   }
 
+  async function fetchDashboardData(tenantId, storeId, periodDays, storesList) {
+    return computeDashboardDataFromCache(tenantId, storeId, periodDays, storesList);
+  }
+
   window.OPTIGEST_FIREBASE = {
     DEV_MODE_BYPASS_AUTH: DEV_MODE_BYPASS_AUTH,
     DEV_PROFILE: DEV_PROFILE,
     COLLECTIONS: COLLECTIONS,
+    SYNCED_COLLECTIONS: SYNCED_COLLECTIONS,
     DEMO_MODE: DEMO_MODE,
     hasFirebaseConfig: hasFirebaseConfig,
     isBypassAuth: isBypassAuth,
     isDemoMode: isDemoMode,
     getAuth: getAuth,
+    getCloudUser: getCloudUser,
+    onCloudAuthStateChanged: onCloudAuthStateChanged,
+    signInCloudSync: signInCloudSync,
+    signOutCloudSync: signOutCloudSync,
     getDb: getDb,
+    getSyncStatus: getSyncStatus,
     onAuthStateChanged: onAuthStateChanged,
     signInWithEmail: signInWithEmail,
     signOut: signOut,
     loadUserContext: loadUserContext,
+    subscribeCollection: subscribeCollection,
+    subscribeStoreCollections: subscribeStoreCollections,
+    unsubscribeAllCollections: unsubscribeAllCollections,
     queryStoreCollection: queryStoreCollection,
+    queryStoreCollectionSync: queryStoreCollectionSync,
+    computeDashboardDataFromCache: computeDashboardDataFromCache,
     fetchDashboardData: fetchDashboardData,
     localDb: {
       getAll: readLocalCollection,
       saveAll: writeLocalCollection,
+      seedIfEmpty: function (collectionName, seedItems) {
+        var existing = readLocalCollection(collectionName);
+        if (!existing || existing.length === 0) {
+          writeLocalMirrorOnly(collectionName, seedItems || []);
+          return (seedItems || []).slice();
+        }
+        return existing;
+      },
       create: createLocalRecord,
       update: updateLocalRecord,
       remove: deleteLocalRecord

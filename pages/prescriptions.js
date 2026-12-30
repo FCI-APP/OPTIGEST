@@ -487,7 +487,7 @@
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || []);
+      fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || [], { localOnly: true });
       return (data.PRESCRIPTIONS || []).slice();
     }
     return existing;
@@ -501,7 +501,7 @@
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
+      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
       return (data.CLIENTS || []).slice();
     }
     return existing;
@@ -572,24 +572,9 @@
     return newId;
   }
 
-  function syncFirestoreRecord(action, collectionName, id, payload) {
-    var fb = window.OPTIGEST_FIREBASE;
-    if (!fb || fb.isBypassAuth() || fb.isDemoMode()) {
-      return;
-    }
-    var db = fb.getDb && fb.getDb();
-    if (!db) {
-      return;
-    }
-    try {
-      if (action === 'create' || action === 'update') {
-        db.collection(collectionName).doc(id).set(payload, { merge: true }).catch(function () {});
-      } else if (action === 'delete') {
-        db.collection(collectionName).doc(id).delete().catch(function () {});
-      }
-    } catch (e) {
-      // Ne pas bloquer l'interface locale si réseau indisponible
-    }
+  function syncFirestoreRecord() {
+    // Synchronisation Cloud Firestore temps réel gérée de façon centralisée
+    // dans js/firebase-client.js (localDb.saveAll / create / update / remove).
   }
 
   function mapPrescriptionToForm(p, clientsList) {

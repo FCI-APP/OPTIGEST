@@ -155,6 +155,24 @@ service cloud.firestore {
       allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
     }
 
+    match /client_ledger/{entryId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
+    match /supplier_payments/{paymentId} {
+      allow read: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+      allow create: if hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow update: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id)
+        && request.resource.data.tenant_id == resource.data.tenant_id
+        && hasStoreAccess(request.resource.data.tenant_id, request.resource.data.store_id);
+      allow delete: if hasStoreAccess(resource.data.tenant_id, resource.data.store_id);
+    }
+
     // Tout autre chemin est refusé par défaut
     match /{document=**} {
       allow read, write: if false;

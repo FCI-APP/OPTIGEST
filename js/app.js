@@ -56,10 +56,18 @@
     aiDrawer: document.getElementById('ai-drawer'),
     aiBackdrop: document.getElementById('ai-backdrop'),
     aiCloseBtn: document.getElementById('ai-drawer-close'),
-    toastRegion: document.getElementById('toast-region')
+    toastRegion: document.getElementById('toast-region'),
+    appUpdateBanner: document.getElementById('app-update-banner'),
+    appUpdateBannerText: document.getElementById('app-update-banner-text'),
+    appUpdateReloadBtn: document.getElementById('app-update-reload-btn'),
+    appUpdateDismissBtn: document.getElementById('app-update-dismiss-btn')
   };
 
   var toastTimer = null;
+  var realtimeRenderTimer = null;
+  var pendingRealtimeRender = false;
+  var pendingUpdateVersion = '';
+  var swRegistrationRef = null;
 
   function showToast(message) {
     if (!elements.toastRegion) {
@@ -423,16 +431,131 @@
     }
   }
 
-  function updateNetworkIndicator() {
+  function updateNetworkIndicator(syncDetail) {
     if (!elements.networkPill || !elements.networkText) {
       return;
     }
     var online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
-    elements.networkPill.classList.toggle('is-offline', !online);
-    elements.networkText.textContent = online ? 'En ligne' : 'Hors ligne';
+    var syncInfo = syncDetail || (fb && fb.getSyncStatus ? fb.getSyncStatus() : null);
+
+    elements.networkPill.classList.remove('is-offline', 'is-syncing', 'is-local');
+
+    if (!online) {
+      elements.networkPill.classList.add('is-offline');
+      elements.networkText.textContent = 'Hors ligne';
+      elements.networkPill.title = 'Connexion réseau coupée — cache local actif';
+      return;
+    }
+
+    if (syncInfo && syncInfo.status === 'connected') {
+      elements.networkText.textContent = 'Sync temps réel';
+      elements.networkPill.title =
+        'Firestore onSnapshot actif (' +
+        (syncInfo.storeId || state.storeId) +
+        ')' +
+        (syncInfo.lastSyncAt ? ' · Dernière synchro : ' + syncInfo.lastSyncAt.slice(11, 19) : '');
+    } else if (syncInfo && syncInfo.status === 'connecting') {
+      elements.networkPill.classList.add('is-syncing');
+      elements.networkText.textContent = 'Connexion sync...';
+      elements.networkPill.title = 'Connexion aux écouteurs temps réel Firestore...';
+    } else if (syncInfo && syncInfo.status === 'permission-denied') {
+      elements.networkPill.classList.add('is-local');
+      elements.networkText.textContent = 'Mode local';
+      elements.networkPill.title =
+        syncInfo.errorMessage || 'Règles Firestore : authentification requise pour la synchro cloud.';
+    } else {
+      elements.networkText.textContent = 'En ligne';
+      elements.networkPill.title = 'En ligne';
+    }
+  }
+
+  function isUserEditingMainContent() {
+    var active = document.activeElement;
+    if (!elements.mainContent) {
+      return false;
+    }
+    if (active && elements.mainContent.contains(active)) {
+      var tag = (active.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+        return true;
+      }
+    }
+    if (elements.mainContent.querySelector('.modal-backdrop:not([hidden])')) {
+      return true;
+    }
+    return false;
+  }
+
+  function handleRealtimeDataSync(detail) {
+    if (!detail || !detail.changed) {
+      return;
+    }
+    if (realtimeRenderTimer) {
+      window.clearTimeout(realtimeRenderTimer);
+    }
+    realtimeRenderTimer = window.setTimeout(function () {
+      realtimeRenderTimer = null;
+      if (!state.demoMode && fb && fb.computeDashboardDataFromCache) {
+        var days = state.chartPeriod === '14j' ? 14 : 7;
+        state.liveData = fb.computeDashboardDataFromCache(
+          state.tenantId,
+          state.storeId,
+          days,
+          state.stores
+        );
+      }
+      renderSidebarNav();
+      if (isUserEditingMainContent()) {
+        pendingRealtimeRender = true;
+        return;
+      }
+      pendingRealtimeRender = false;
+      renderMainView();
+    }, 140);
+  }
+
+  function startRealtimeSync() {
+    if (!fb || typeof fb.subscribeStoreCollections !== 'function') {
+      return;
+    }
+    var tenantId = state.tenantId || (fb.DEV_PROFILE && fb.DEV_PROFILE.tenant_id) || 'demo-tenant';
+    fb.subscribeStoreCollections(tenantId, state.storeId, handleRealtimeDataSync);
+  }
+
+  function showUpdateBanner(versionTag) {
+    if (!elements.appUpdateBanner) {
+      return;
+    }
+    pendingUpdateVersion = versionTag || pendingUpdateVersion || '';
+    if (elements.appUpdateBannerText) {
+      elements.appUpdateBannerText.textContent = pendingUpdateVersion
+        ? 'Nouvelle version disponible (v' + pendingUpdateVersion + ') — Actualiser'
+        : 'Nouvelle version disponible — Actualiser';
+    }
+    elements.appUpdateBanner.hidden = false;
+  }
+
+  function hideUpdateBanner() {
+    if (elements.appUpdateBanner) {
+      elements.appUpdateBanner.hidden = true;
+    }
   }
 
   function bindGlobalEvents() {
+    if (elements.mainContent) {
+      elements.mainContent.addEventListener('focusout', function () {
+        if (!pendingRealtimeRender) {
+          return;
+        }
+        window.setTimeout(function () {
+          if (pendingRealtimeRender && !isUserEditingMainContent()) {
+            pendingRealtimeRender = false;
+            renderMainView();
+          }
+        }, 120);
+      });
+    }
+
     if (elements.storeSelector) {
       elements.storeSelector.addEventListener('change', function (e) {
         state.storeId = e.target.value;
@@ -440,13 +563,16 @@
         var selected = list.find(function (s) {
           return s.id === state.storeId;
         });
+        startRealtimeSync();
         if (state.demoMode) {
+          renderSidebarNav();
           renderMainView();
           if (selected) {
-            showToast('Aperçu démo basculé sur : ' + selected.name);
+            showToast('Magasin actif : ' + selected.name + ' (synchro temps réel)');
           }
         } else {
           refreshLiveDashboard().then(function () {
+            renderSidebarNav();
             renderMainView();
             if (selected) {
               showToast('Magasin actif : ' + selected.name);
@@ -457,6 +583,9 @@
     }
 
     function getLoadedAppVersion() {
+      if (window.OPTIGEST_APP_VERSION) {
+        return String(window.OPTIGEST_APP_VERSION).trim();
+      }
       var meta = document.querySelector('meta[name="optigest-version"]');
       return meta ? (meta.getAttribute('content') || '').trim() : '';
     }
@@ -464,6 +593,17 @@
     function performHardSync(versionTag) {
       var syncParam = (versionTag ? 'v=' + encodeURIComponent(versionTag) + '&' : '') + 'sync=' + Date.now();
       var targetUrl = window.location.pathname + '?' + syncParam + '#' + state.activeModuleId;
+
+      if (swRegistrationRef && swRegistrationRef.waiting) {
+        try {
+          swRegistrationRef.waiting.postMessage({ type: 'SKIP_WAITING' });
+        } catch (e) {}
+      }
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        try {
+          navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_CACHES' });
+        } catch (e2) {}
+      }
 
       var clearCachesPromise =
         window.caches && typeof window.caches.keys === 'function'
@@ -497,6 +637,9 @@
       if (typeof window.fetch !== 'function' || window.location.protocol === 'file:') {
         return;
       }
+      if (swRegistrationRef && typeof swRegistrationRef.update === 'function') {
+        swRegistrationRef.update().catch(function () {});
+      }
       var loadedVersion = getLoadedAppVersion();
       var basePath = window.location.pathname.replace(/[^/]*$/, '');
       var versionUrl = basePath + 'version.json?t=' + Date.now();
@@ -512,25 +655,68 @@
           }
           var remoteVersion = String(manifest.version).trim();
           if (loadedVersion && remoteVersion !== loadedVersion) {
-            var guardKey = 'optigest_synced_version';
-            var alreadyTried = '';
-            try {
-              alreadyTried = window.sessionStorage.getItem(guardKey) || '';
-            } catch (e) {}
-
-            if (alreadyTried !== remoteVersion) {
-              try {
-                window.sessionStorage.setItem(guardKey, remoteVersion);
-              } catch (e) {}
-              if (!silent) {
-                showToast('Nouvelle version détectée (' + remoteVersion + '), mise à jour...');
-              }
-              performHardSync(remoteVersion);
+            showUpdateBanner(remoteVersion);
+            if (!silent) {
+              showToast('Nouvelle version disponible (v' + remoteVersion + ') — cliquez sur Actualiser.');
             }
           }
         })
         .catch(function () {});
     }
+
+    function registerServiceWorker() {
+      if (!('serviceWorker' in navigator) || window.location.protocol === 'file:') {
+        return;
+      }
+      var isSecure =
+        window.location.protocol === 'https:' ||
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1';
+      if (!isSecure) {
+        return;
+      }
+      var ver = getLoadedAppVersion() || '20261230-42';
+      var swUrl = './sw.js?v=' + encodeURIComponent(ver);
+
+      navigator.serviceWorker
+        .register(swUrl, { updateViaCache: 'none' })
+        .then(function (registration) {
+          swRegistrationRef = registration;
+
+          if (registration.waiting && navigator.serviceWorker.controller) {
+            showUpdateBanner('');
+          }
+
+          registration.addEventListener('updatefound', function () {
+            var installing = registration.installing;
+            if (!installing) {
+              return;
+            }
+            installing.addEventListener('statechange', function () {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateBanner('');
+              }
+            });
+          });
+        })
+        .catch(function () {
+          // Service Worker non critique : repli vers la vérification version.json
+        });
+    }
+
+    if (elements.appUpdateReloadBtn) {
+      elements.appUpdateReloadBtn.addEventListener('click', function () {
+        elements.appUpdateReloadBtn.disabled = true;
+        showToast('Mise à jour de OPTIGEST en cours...');
+        performHardSync(pendingUpdateVersion);
+      });
+    }
+
+    if (elements.appUpdateDismissBtn) {
+      elements.appUpdateDismissBtn.addEventListener('click', hideUpdateBanner);
+    }
+
+    registerServiceWorker();
 
     if (elements.topbarDemoBtn) {
       elements.topbarDemoBtn.addEventListener('click', function () {
@@ -549,8 +735,8 @@
     if (elements.refreshBtn) {
       elements.refreshBtn.addEventListener('click', function () {
         elements.refreshBtn.disabled = true;
-        showToast('Actualisation depuis GitHub en cours...');
-        performHardSync('');
+        showToast('Actualisation de OPTIGEST en cours...');
+        performHardSync(pendingUpdateVersion);
       });
     }
 
@@ -664,10 +850,16 @@
       }
     });
 
-    // Vérification légère au démarrage (synchronise PC et téléphone en parallèle)
+    // Vérification au démarrage + contrôle périodique (60 s) quand l'onglet est visible
     window.setTimeout(function () {
       checkForAppUpdate(true);
     }, 1200);
+
+    window.setInterval(function () {
+      if (document.visibilityState === 'visible') {
+        checkForAppUpdate(true);
+      }
+    }, 60000);
 
     if (elements.logoutBtn && fb) {
       elements.logoutBtn.addEventListener('click', function () {
@@ -763,8 +955,145 @@
       }
     });
 
-    window.addEventListener('online', updateNetworkIndicator);
-    window.addEventListener('offline', updateNetworkIndicator);
+    window.addEventListener('hashchange', function () {
+      var nextId = (window.location.hash || '').replace(/^#/, '');
+      if (
+        nextId &&
+        nextId !== state.activeModuleId &&
+        data.MODULES.some(function (m) {
+          return m.id === nextId;
+        })
+      ) {
+        state.activeModuleId = nextId;
+        renderSidebarNav();
+        renderMainView();
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    });
+
+    function openCloudSyncModal() {
+      var existing = document.getElementById('cloud-sync-modal');
+      if (existing) {
+        existing.remove();
+      }
+      var syncInfo = fb && fb.getSyncStatus ? fb.getSyncStatus() : {};
+      var cloudUser = fb && fb.getCloudUser ? fb.getCloudUser() : null;
+      var modal = document.createElement('div');
+      modal.id = 'cloud-sync-modal';
+      modal.className = 'modal-backdrop';
+      modal.innerHTML =
+        '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="cloud-sync-title">' +
+        '<div class="modal-card__header">' +
+        '<h2 class="modal-card__title" id="cloud-sync-title">Synchronisation temps réel Firestore</h2>' +
+        '<button type="button" class="btn btn--secondary btn--sm" id="cloud-sync-close" aria-label="Fermer">&times;</button>' +
+        '</div>' +
+        '<div class="modal-card__body">' +
+        '<p class="shell-card__desc" style="margin-bottom:12px;">' +
+        (cloudUser
+          ? 'Connecté à Firebase Auth : <strong>' + (cloudUser.email || cloudUser.uid) + '</strong>. Magasin actif : <strong>' + state.storeId + '</strong>.'
+          : 'État actuel : <strong>' +
+            (syncInfo.status === 'connected' ? 'Sync temps réel active' : 'Mode local (règles Firestore actives)') +
+            '</strong>. Connectez votre compte opticien Firebase (une seule fois sur PC et téléphone) pour activer la synchronisation instantanée PC ↔ mobile sous les règles de sécurité strictes.') +
+        '</p>' +
+        (cloudUser
+          ? '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn--primary btn--sm" id="cloud-sync-reconnect">Reconnecter les écouteurs</button>' +
+            '<button type="button" class="btn btn--secondary btn--sm" id="cloud-sync-logout">Se déconnecter du Cloud</button>' +
+            '</div>'
+          : '<form id="cloud-sync-form" class="auth-form">' +
+            '<p id="cloud-sync-err" class="auth-card__error" hidden></p>' +
+            '<div class="auth-form__field"><label for="cloud-sync-email">Email Firebase OPTIGEST</label><input type="email" id="cloud-sync-email" required autocomplete="username" placeholder="opticien@magasin.ma"></div>' +
+            '<div class="auth-form__field"><label for="cloud-sync-password">Mot de passe</label><input type="password" id="cloud-sync-password" required autocomplete="current-password" placeholder="••••••••"></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
+            '<button type="submit" class="btn btn--primary btn--sm" id="cloud-sync-submit">Activer Sync temps réel</button>' +
+            '<button type="button" class="btn btn--secondary btn--sm" id="cloud-sync-cancel">Continuer en mode local</button>' +
+            '</div>' +
+            '</form>') +
+        '</div>' +
+        '</div>';
+
+      document.body.appendChild(modal);
+
+      var closeModal = function () {
+        modal.remove();
+      };
+      modal.addEventListener('click', function (e) {
+        if (e.target === modal) closeModal();
+      });
+      var closeBtn = document.getElementById('cloud-sync-close');
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+      var cancelBtn = document.getElementById('cloud-sync-cancel');
+      if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+      var reconnectBtn = document.getElementById('cloud-sync-reconnect');
+      if (reconnectBtn) {
+        reconnectBtn.addEventListener('click', function () {
+          startRealtimeSync();
+          showToast('Écouteurs Firestore temps réel relancés.');
+          closeModal();
+        });
+      }
+
+      var logoutCloudBtn = document.getElementById('cloud-sync-logout');
+      if (logoutCloudBtn && fb && fb.signOutCloudSync) {
+        logoutCloudBtn.addEventListener('click', function () {
+          fb.signOutCloudSync().then(function () {
+            showToast('Session Cloud Firebase déconnectée.');
+            closeModal();
+          });
+        });
+      }
+
+      var form = document.getElementById('cloud-sync-form');
+      if (form && fb && fb.signInCloudSync) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var email = (document.getElementById('cloud-sync-email').value || '').trim();
+          var password = document.getElementById('cloud-sync-password').value || '';
+          var submitBtn = document.getElementById('cloud-sync-submit');
+          var errBox = document.getElementById('cloud-sync-err');
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Connexion...';
+          }
+          if (errBox) errBox.hidden = true;
+          fb.signInCloudSync(email, password)
+            .then(function () {
+              startRealtimeSync();
+              showToast('Synchronisation Firestore temps réel activée.');
+              closeModal();
+            })
+            .catch(function (err) {
+              if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Activer Sync temps réel';
+              }
+              if (errBox) {
+                errBox.textContent = (err && err.message) || 'Identifiants Firebase invalides.';
+                errBox.hidden = false;
+              }
+            });
+        });
+      }
+    }
+
+    if (elements.networkPill) {
+      elements.networkPill.addEventListener('click', function () {
+        if (!fb) return;
+        openCloudSyncModal();
+      });
+    }
+
+    window.addEventListener('online', function () {
+      updateNetworkIndicator();
+      checkForAppUpdate(true);
+    });
+    window.addEventListener('offline', function () {
+      updateNetworkIndicator();
+    });
+    window.addEventListener('optigest:sync-status', function (event) {
+      updateNetworkIndicator(event && event.detail ? event.detail : null);
+    });
   }
 
   function init() {
@@ -782,6 +1111,9 @@
         state.authLoading = false;
         state.user = user || null;
         if (!user) {
+          if (fb.unsubscribeAllCollections) {
+            fb.unsubscribeAllCollections();
+          }
           state.tenantId = null;
           state.role = null;
           state.status = null;
@@ -799,6 +1131,7 @@
             state.stores = ctx.stores.length > 0 ? ctx.stores : data.STORES;
             state.storeId = state.stores[0].id;
             renderStoreOptions();
+            startRealtimeSync();
             return refreshLiveDashboard();
           })
           .then(renderMainView)
@@ -808,6 +1141,14 @@
           });
       });
     } else {
+      if (fb && typeof fb.onCloudAuthStateChanged === 'function') {
+        fb.onCloudAuthStateChanged(function (cloudUser) {
+          if (cloudUser) {
+            startRealtimeSync();
+          }
+        });
+      }
+      startRealtimeSync();
       renderMainView();
     }
   }

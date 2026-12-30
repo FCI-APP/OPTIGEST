@@ -1,0 +1,20 @@
+{
+  "name": "OPTIGEST v3.0 — Gestion et Optimisation Optique",
+  "short_name": "OPTIGEST",
+  "description": "Application web multi-magasin de gestion optique avec synchronisation temps réel PC & mobile.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F0F8FF",
+  "theme_color": "#0EA5E9",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "./assets/Logo_OPTIGEST.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

@@ -40,7 +40,7 @@
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || []);
+      fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || [], { localOnly: true });
       return (data.PRESCRIPTIONS || []).slice();
     }
     return existing;

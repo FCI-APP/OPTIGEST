@@ -65,7 +65,7 @@
     }
     var stored = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
     if (!stored || stored.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS);
+      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS, { localOnly: true });
       return data.CLIENTS.slice();
     }
     return stored;

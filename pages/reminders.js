@@ -202,7 +202,7 @@
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.REMINDERS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
+      fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, data.REMINDERS || [], { localOnly: true });
       return (data.REMINDERS || []).slice();
     }
     return existing;
@@ -216,7 +216,7 @@
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.CLIENTS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || []);
+      fb.localDb.saveAll(fb.COLLECTIONS.CLIENTS, data.CLIENTS || [], { localOnly: true });
       return (data.CLIENTS || []).slice();
     }
     return existing;

@@ -144,7 +144,7 @@
     }
     var existing = fb.localDb.getAll(fb.COLLECTIONS.PRODUCTS);
     if (!existing || existing.length === 0) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, seeds);
+      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, seeds, { localOnly: true });
       return seeds.slice();
     }
     var seedMap = {};
@@ -163,7 +163,7 @@
       return p;
     });
     if (changed) {
-      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, enriched);
+      fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, enriched, { localOnly: true });
     }
     return enriched;
   }
