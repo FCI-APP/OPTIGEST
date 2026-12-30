@@ -481,46 +481,85 @@
     return true;
   }
 
-  function buildFallbackAiMessage(channel, opts, tone, currentText) {
-    var base = String(currentText || opts.message || '').trim();
+  function buildFallbackAiMessage(channel, opts, tone, currentText, isImprove, attempt) {
+    var raw = String(currentText || opts.message || '').replace(/\s+/g, ' ').trim();
     var name = String(opts.clientName || 'Client').trim();
     var ref = String(opts.orderRef || '').trim();
     var type = String(opts.reminderType || 'Suivi opticien').trim();
-    if (!base) {
-      base =
-        'Bonjour ' +
-        name +
-        ', votre opticien vous informe concernant votre dossier' +
+    var idx = Number(attempt || 0);
+
+    var core = raw;
+    if (!core) {
+      core =
+        'votre dossier' +
         (ref ? ' (' + ref + ')' : '') +
-        ' : ' +
+        ' concernant : ' +
         type +
-        '. Merci de votre confiance.';
+        ' est à jour.';
     }
-    if (tone === 'Court & direct (SMS)') {
-      return base.replace(/\s+/g, ' ').slice(0, 155);
-    }
+
+    // Strip existing greeting/closing when improving so we can genuinely rewrite cleanly
+    var bodyClean = core
+      .replace(/^(Bonjour|Bonsoir|Salam)\s+[^,!.:]+[,!.:]?\s*/i, '')
+      .replace(/^[^,]+,\s*info opticien(?:\s*\([^)]*\))?\s*:\s*/i, '')
+      .replace(/\s*(Merci de votre confiance\.?|Votre opticien reste à votre disposition\.?|Passez en magasin ou contactez-nous\.\s*Votre opticien\.?|Toute notre équipe reste à votre écoute\.\s*À très bientôt en magasin\s*!?|À très bientôt en magasin\s*!?|Cordialement,?\s*votre opticien\.?|Votre opticien\.?|Marhba bik f ay waqt\.?)\s*$/gi, '')
+      .trim();
+    if (!bodyClean) bodyClean = core;
+    bodyClean = bodyClean.charAt(0).toUpperCase() + bodyClean.slice(1);
+    if (!/[.!?]$/.test(bodyClean)) bodyClean += '.';
+
     if (tone === 'Arabe / Darija') {
-      return (
+      var darija =
         'Salam ' +
         name +
         ', m3ak l-opticien dyalk. ' +
-        (ref ? 'Dossier ' + ref + ': ' : '') +
-        base
-      );
+        (ref ? 'Dossier ' + ref + ' : ' : '') +
+        bodyClean +
+        ' Marhba bik f ay waqt.';
+      return channel === 'sms' ? darija.slice(0, 160) : darija;
     }
+
     if (tone === 'Relance ferme mais courtoise (Impayé)') {
-      if (base.indexOf('Bonjour') === -1) base = 'Bonjour ' + name + ', ' + base;
-      if (base.indexOf('Merci') === -1) base += ' Merci de régulariser votre situation dès que possible.';
-      return base;
+      var relance =
+        'Bonjour ' +
+        name +
+        ', ' +
+        bodyClean.charAt(0).toLowerCase() +
+        bodyClean.slice(1) +
+        ' Merci de bien vouloir régulariser votre dossier' +
+        (ref ? ' (' + ref + ')' : '') +
+        ' dès que possible. Votre opticien.';
+      return channel === 'sms' && relance.length > 220 ? relance.slice(0, 217) + '...' : relance;
     }
-    if (tone === 'Chaleureux & commercial (WhatsApp)' || channel === 'wa') {
-      if (base.indexOf('Bonjour') === -1) base = 'Bonjour ' + name + ' 😊, ' + base;
-      if (base.indexOf('Merci') === -1 && base.indexOf('équipe') === -1) {
-        base += ' À très bientôt en magasin !';
+
+    if (tone === 'Court & direct (SMS)' || channel === 'sms') {
+      var smsVariants = [
+        'Bonjour ' + name + ', ' + bodyClean + ' Votre opticien reste à votre disposition.',
+        name + ', info opticien' + (ref ? ' (' + ref + ')' : '') + ' : ' + bodyClean + ' Merci de votre confiance.',
+        'Bonjour ' + name + ' : ' + bodyClean + ' Passez en magasin ou contactez-nous. Votre opticien.'
+      ];
+      var chosen = isImprove ? smsVariants[(idx + 1) % smsVariants.length] : smsVariants[0];
+      if (chosen.length > 160) {
+        chosen = ('Bonjour ' + name + ', ' + bodyClean + ' Votre opticien.').slice(0, 160);
       }
-      return base;
+      if (isImprove && chosen === raw) {
+        chosen = smsVariants[(idx + 2) % smsVariants.length].slice(0, 160);
+      }
+      return chosen;
     }
-    return base;
+
+    if (tone === 'Chaleureux & commercial (WhatsApp)' || channel === 'wa') {
+      var waMsg =
+        'Bonjour ' +
+        name +
+        ' 😊, ' +
+        bodyClean +
+        ' Toute notre équipe reste à votre écoute. À très bientôt en magasin !';
+      return waMsg;
+    }
+
+    var proMsg = 'Bonjour ' + name + ', ' + bodyClean + ' Cordialement, votre opticien.';
+    return proMsg;
   }
 
   function openMessageChoiceModal(channel, opts, phoneInfo) {
@@ -528,6 +567,7 @@
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
     var channelLabel = channel === 'wa' ? 'WhatsApp' : 'SMS';
+    var improveCount = 0;
     var wrapper = document.createElement('div');
     wrapper.id = 'comm-choice-modal-backdrop';
     wrapper.className = 'modal-backdrop';
@@ -572,9 +612,10 @@
       '<option value="Arabe / Darija">Arabe / Darija</option>' +
       '</select>' +
       '</div>' +
-      '<div style="margin-bottom:8px;">' +
+      '<div style="margin-bottom:4px;">' +
       '<textarea id="comm-choice-textarea" class="ai-hub-composer__textarea" rows="5" style="width:100%;" placeholder="Saisissez ou modifiez votre message ici..."></textarea>' +
       '</div>' +
+      '<div id="comm-choice-charcount" style="font-size:11.5px;color:var(--color-text-secondary);text-align:right;margin-bottom:4px;">0 caractère</div>' +
       '<div id="comm-choice-status" style="font-size:12px;color:var(--color-text-secondary);margin-bottom:8px;min-height:16px;"></div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
@@ -597,10 +638,26 @@
     var modeManualBtn = document.getElementById('comm-mode-manual');
     var toneSel = document.getElementById('comm-choice-tone');
     var textarea = document.getElementById('comm-choice-textarea');
+    var charCountEl = document.getElementById('comm-choice-charcount');
     var statusEl = document.getElementById('comm-choice-status');
     var improveBtn = document.getElementById('comm-choice-improve-ai');
     var clearBtn = document.getElementById('comm-choice-clear');
     var confirmBtn = document.getElementById('comm-choice-confirm');
+
+    function updateCharCount() {
+      if (!charCountEl || !textarea) return;
+      var len = textarea.value.length;
+      if (channel === 'sms') {
+        var smsParts = len === 0 ? 0 : Math.ceil(len / 160);
+        charCountEl.textContent = len + ' caractère(s) · ' + smsParts + ' SMS';
+      } else {
+        charCountEl.textContent = len + ' caractère(s)';
+      }
+    }
+
+    if (textarea) {
+      textarea.addEventListener('input', updateCharCount);
+    }
 
     function close() {
       if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
@@ -620,16 +677,18 @@
       var settings = aiBanner && aiBanner.loadSettings ? aiBanner.loadSettings() : { modelId: 'gemini-3.5-flash-lite', apiKey: '' };
 
       if (!settings.apiKey || !aiBanner || !aiBanner.callGemini) {
-        var fallback = buildFallbackAiMessage(channel, opts, tone, currentTxt);
+        var fallback = buildFallbackAiMessage(channel, opts, tone, currentTxt, isImprove, improveCount);
+        if (isImprove) improveCount += 1;
         if (textarea) {
           textarea.value = fallback;
+          updateCharCount();
           textarea.focus();
         }
-        setBusy(false, 'Message préparé automatiquement (configurez une clé API Gemini dans Agent Opticien IA pour la rédaction IA avancée).');
+        setBusy(false, isImprove ? 'Message ' + channelLabel + ' amélioré automatiquement.' : 'Message ' + channelLabel + ' préparé automatiquement.');
         return;
       }
 
-      setBusy(true, isImprove ? 'Amélioration du message par l’IA en cours...' : 'Génération automatique du message par l’IA...');
+      setBusy(true, isImprove ? 'Amélioration du message ' + channelLabel + ' par l’IA en cours...' : 'Génération automatique du message par l’IA...');
       var sysPrompt =
         'Tu es l’assistant de communication d’un magasin d’optique OPTIGEST au Maroc. ' +
         'Rédige uniquement le message prêt à envoyer (sans préambule, sans guillemets, sans markdown) sur le canal ' +
@@ -639,7 +698,9 @@
         '. N’invente aucune donnée absente du contexte.';
       var userPrompt =
         (isImprove
-          ? 'Améliore et reformule ce message pour qu’il soit clair, naturel et adapté au canal ' + channelLabel + ' :\n'
+          ? 'Améliore et reformule réellement ce message ' +
+            channelLabel +
+            ' (ne le copie pas à l’identique : rends-le plus fluide, clair, poli et percutant pour le client) :\n'
           : 'Rédige un message prêt à envoyer pour ce client :\n') +
         '- Client : ' +
         (opts.clientName || 'Client') +
@@ -649,21 +710,28 @@
         (opts.reminderType || 'Suivi') +
         '\n- Base actuelle : ' +
         (currentTxt || opts.message || '(aucun brouillon)') +
-        (channel === 'sms' ? '\nContrainte SMS : reste concis (idéalement <= 160-220 caractères).' : '');
+        (channel === 'sms'
+          ? '\nContrainte SMS : reste clair, poli et concis (120 à 160 caractères max, sans emojis ni markdown, avec une formule d’appel et une conclusion brève).'
+          : '');
 
       aiBanner
         .callGemini(sysPrompt, userPrompt, settings)
         .then(function (reply) {
           if (textarea) {
             textarea.value = String(reply || '').replace(/\*\*/g, '').trim();
+            updateCharCount();
             textarea.focus();
           }
           setBusy(false, isImprove ? 'Message amélioré par l’IA. Vous pouvez encore le modifier ou confirmer l’envoi.' : 'Message généré par l’IA. Vous pouvez le modifier ou confirmer l’envoi.');
         })
         .catch(function (err) {
-          var fallback = buildFallbackAiMessage(channel, opts, tone, currentTxt);
-          if (textarea) textarea.value = fallback;
-          setBusy(false, 'IA indisponible (' + (err && err.message ? err.message : 'erreur') + ') — message de secours prêt.');
+          var fallback = buildFallbackAiMessage(channel, opts, tone, currentTxt, isImprove, improveCount);
+          if (isImprove) improveCount += 1;
+          if (textarea) {
+            textarea.value = fallback;
+            updateCharCount();
+          }
+          setBusy(false, 'IA indisponible (' + (err && err.message ? err.message : 'erreur') + ') — message amélioré localement.');
         });
     }
 
@@ -696,6 +764,7 @@
           if (!textarea.value.trim() && opts.message) {
             textarea.value = opts.message;
           }
+          updateCharCount();
           textarea.focus();
         }
         if (statusEl) {
@@ -714,6 +783,7 @@
       clearBtn.addEventListener('click', function () {
         if (textarea) {
           textarea.value = '';
+          updateCharCount();
           textarea.focus();
         }
         if (statusEl) statusEl.textContent = 'Message vidé.';
