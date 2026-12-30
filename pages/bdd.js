@@ -13,7 +13,10 @@
     dateEnd: '',
     selectedClientKey: '',
     selectedDateYmd: '',
-    selectedRecordId: ''
+    selectedRecordId: '',
+    archiveDay: '',
+    archiveModule: 'ALL',
+    lastSubscribedKey: ''
   };
 
   function escapeHtml(str) {
@@ -202,6 +205,88 @@
         .join('');
     }
 
+    var arch = window.OPTIGEST_ARCHIVE;
+    var concreteStoreId = state.storeId && state.storeId !== 'ALL' ? state.storeId : 'MAG-A';
+    if (!localState.archiveDay) {
+      localState.archiveDay = arch ? arch.formatTodayYmd() : new Date().toISOString().slice(0, 10);
+    }
+    var dayParts = arch ? arch.parseYmdParts(localState.archiveDay) : {
+      yyyy: localState.archiveDay.slice(0, 4),
+      mm: localState.archiveDay.slice(5, 7),
+      dd: localState.archiveDay.slice(8, 10),
+      ymd: localState.archiveDay
+    };
+
+    if (arch && typeof arch.subscribeDayArchives === 'function') {
+      var subKey = concreteStoreId + '/' + dayParts.ymd;
+      if (localState.lastSubscribedKey !== subKey) {
+        localState.lastSubscribedKey = subKey;
+        arch.subscribeDayArchives(concreteStoreId, dayParts.ymd, function () {
+          if (state.activeModuleId === 'bdd') {
+            renderBddPage(container, state, handlers);
+          }
+        });
+      }
+    }
+
+    var dayArchivesAll = arch ? arch.getDayArchiveEntries(concreteStoreId, dayParts.ymd, 'ALL') : [];
+    var dayArchivesFiltered = arch
+      ? arch.getDayArchiveEntries(concreteStoreId, dayParts.ymd, localState.archiveModule)
+      : [];
+
+    var moduleCounts = { prescriptions: 0, orders: 0, inventory: 0, deliveries: 0, payments: 0 };
+    dayArchivesAll.forEach(function (entry) {
+      if (moduleCounts[entry.module] != null) {
+        moduleCounts[entry.module] += 1;
+      }
+    });
+
+    var moduleExportButtonsHtml = (arch ? arch.ARCHIVE_MODULES : ['prescriptions', 'orders', 'inventory', 'deliveries', 'payments'])
+      .map(function (mod) {
+        var cnt = moduleCounts[mod] || 0;
+        return (
+          '<button type="button" class="btn btn--secondary btn--sm" data-archive-export-mod="' +
+          escapeHtml(mod) +
+          '" title="Exporter ' +
+          escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd + '/' + mod + '.json') +
+          '">' +
+          escapeHtml(mod + '.json') +
+          ' (' +
+          cnt +
+          ')</button>'
+        );
+      })
+      .join('');
+
+    var archiveRowsHtml =
+      dayArchivesFiltered.length === 0
+        ? '<tr><td colspan="5" class="table-empty">Aucune archive JSON enregistrée pour ' +
+          escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
+          '. Enregistrez ou modifiez une fiche dans Prescriptions, Commandes, Stock, Livraisons ou Paiements.</td></tr>'
+        : dayArchivesFiltered
+            .slice(0, 40)
+            .map(function (entry) {
+              var d = entry.data || {};
+              var summary =
+                d.client_name ||
+                d.client ||
+                d.name ||
+                d.order_ref ||
+                d.invoice_ref ||
+                d.sku ||
+                entry.record_id;
+              return (
+                '<tr>' +
+                '<td class="tabular-nums">' + escapeHtml(entry.operation_date || dayParts.ymd) + '</td>' +
+                '<td><span class="status-badge status-badge--prete">' + escapeHtml(entry.module) + '</span></td>' +
+                '<td><code style="font-size:11.5px;word-break:break-all;">' + escapeHtml(entry.archive_path || '') + '</code></td>' +
+                '<td><strong>' + escapeHtml(summary) + '</strong></td>' +
+                '<td class="tabular-nums">' + escapeHtml((entry.archived_at || '').slice(11, 19) || '—') + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+
     container.innerHTML =
       '<section aria-labelledby="bdd-heading">' +
       '<div class="page-header">' +
@@ -209,9 +294,12 @@
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="bdd-heading">Archives &amp; BDD</h1>' +
       '</div>' +
-      '<p class="page-subtitle">Base de données intégrale de toutes les fiches archivées depuis Prescriptions — <strong>' +
+      '<p class="page-subtitle">Archives 100 % texte hiérarchiques (<code>storeId/YYYY/MM/DD</code>) &amp; base complète — <strong>' +
       escapeHtml(activeStore.name) +
       '</strong>.</p>' +
+      '</div>' +
+      '<div class="page-header__actions">' +
+      '<button type="button" class="btn btn--primary" id="bdd-export-day-top-btn">Exporter l’archive du jour (JSON)</button>' +
       '</div>' +
       '</div>' +
       '<div class="kpi-grid kpi-grid--four" aria-label="Indicateurs Archives BDD">' +
@@ -221,14 +309,14 @@
       '<div class="kpi-card__meta"><span>Toutes données conservées</span><span class="kpi-card__status kpi-card__status--primary">Archives</span></div>' +
       '</article>' +
       '<article class="kpi-card kpi-card--success">' +
-      '<div class="kpi-card__top"><span class="kpi-card__label">Fiches filtrées</span></div>' +
-      '<div class="kpi-card__value tabular-nums">' + filtered.length + '</div>' +
-      '<div class="kpi-card__meta"><span>Selon période &amp; client</span><span class="kpi-card__status kpi-card__status--success">Affichées</span></div>' +
+      '<div class="kpi-card__top"><span class="kpi-card__label">Archives JSON du jour</span></div>' +
+      '<div class="kpi-card__value tabular-nums">' + dayArchivesAll.length + '</div>' +
+      '<div class="kpi-card__meta"><span>' + escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) + '</span><span class="kpi-card__status kpi-card__status--success">100 % Texte</span></div>' +
       '</article>' +
       '<article class="kpi-card kpi-card--primary">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Volume Total TTC</span></div>' +
       '<div class="kpi-card__value tabular-nums">' + escapeHtml(data.formatMad(totalTtcSum)) + '</div>' +
-      '<div class="kpi-card__meta"><span>Fiches filtrées</span><span class="kpi-card__status kpi-card__status--primary">MAD</span></div>' +
+      '<div class="kpi-card__meta"><span>Fiches filtrées (' + filtered.length + ')</span><span class="kpi-card__status kpi-card__status--primary">MAD</span></div>' +
       '</article>' +
       '<article class="kpi-card kpi-card--warning">' +
       '<div class="kpi-card__top"><span class="kpi-card__label">Soldes restants dus</span></div>' +
@@ -236,6 +324,50 @@
       '<div class="kpi-card__meta"><span>À encaisser</span><span class="kpi-card__status kpi-card__status--warning">Suivi</span></div>' +
       '</article>' +
       '</div>' +
+      '<section class="panel-card" aria-labelledby="bdd-json-archive-title" style="margin-bottom:18px;">' +
+      '<div class="panel-card__header">' +
+      '<div>' +
+      '<h2 class="panel-card__title" id="bdd-json-archive-title">Archives 100 % Texte — Hiérarchie storeId / Année / Mois / Jour</h2>' +
+      '<p class="panel-card__subtitle">Chemin Firestore : <code>archives/' +
+      escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
+      '/{module}_{recordId}</code> · Export GitHub (<code>FCI-APP/OPTIGEST-Archives</code>) : <code>' +
+      escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
+      '/{module}.json</code> (zéro PDF, zéro image).</p>' +
+      '</div>' +
+      '<div class="clients-toolbar">' +
+      '<input type="date" id="bdd-archive-day" class="clients-toolbar__search" aria-label="Jour de l’archive JSON" value="' + escapeHtml(dayParts.ymd) + '">' +
+      '<select id="bdd-archive-module" class="clients-toolbar__search" aria-label="Filtrer par module">' +
+      '<option value="ALL"' + (localState.archiveModule === 'ALL' ? ' selected' : '') + '>Tous les modules (5)</option>' +
+      '<option value="prescriptions"' + (localState.archiveModule === 'prescriptions' ? ' selected' : '') + '>prescriptions</option>' +
+      '<option value="orders"' + (localState.archiveModule === 'orders' ? ' selected' : '') + '>orders</option>' +
+      '<option value="inventory"' + (localState.archiveModule === 'inventory' ? ' selected' : '') + '>inventory</option>' +
+      '<option value="deliveries"' + (localState.archiveModule === 'deliveries' ? ' selected' : '') + '>deliveries</option>' +
+      '<option value="payments"' + (localState.archiveModule === 'payments' ? ' selected' : '') + '>payments</option>' +
+      '</select>' +
+      '<button type="button" class="btn btn--primary btn--sm" id="bdd-export-day-btn">Exporter l’archive du jour</button>' +
+      '</div>' +
+      '</div>' +
+      '<div style="padding:10px 16px;border-bottom:1px solid var(--color-border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F8FAFC;">' +
+      '<span style="font-size:12px;font-weight:700;color:var(--color-text-muted);">Export direct par fichier (<code>FCI-APP/OPTIGEST-Archives</code>) :</span>' +
+      moduleExportButtonsHtml +
+      '</div>' +
+      '<div class="table-wrap">' +
+      '<table class="data-table">' +
+      '<thead>' +
+      '<tr>' +
+      '<th>Date</th>' +
+      '<th>Module</th>' +
+      '<th>Chemin Firestore (100 % texte)</th>' +
+      '<th>Libellé / Client</th>' +
+      '<th>Archivé à</th>' +
+      '</tr>' +
+      '</thead>' +
+      '<tbody>' +
+      archiveRowsHtml +
+      '</tbody>' +
+      '</table>' +
+      '</div>' +
+      '</section>' +
       '<section class="panel-card" aria-labelledby="bdd-table-title">' +
       '<div class="panel-card__header">' +
       '<div>' +
@@ -273,6 +405,52 @@
       '</section>' +
       renderDetailBox(selectedRecord, data) +
       '</section>';
+
+    var archiveDayInput = container.querySelector('#bdd-archive-day');
+    if (archiveDayInput) {
+      archiveDayInput.addEventListener('change', function (e) {
+        localState.archiveDay = e.target.value || (arch ? arch.formatTodayYmd() : '');
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var archiveModSelect = container.querySelector('#bdd-archive-module');
+    if (archiveModSelect) {
+      archiveModSelect.addEventListener('change', function (e) {
+        localState.archiveModule = e.target.value || 'ALL';
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    function triggerDayExport() {
+      if (!arch || typeof arch.exportDailyArchiveBundle !== 'function') {
+        return;
+      }
+      var res = arch.exportDailyArchiveBundle(concreteStoreId, dayParts.ymd);
+      if (handlers && handlers.onNotify) {
+        handlers.onNotify(
+          'Archive JSON du jour exportée (' + res.totalRecords + ' fiche(s) · ' + res.hierarchy + ').'
+        );
+      }
+    }
+
+    var exportDayTopBtn = container.querySelector('#bdd-export-day-top-btn');
+    var exportDayBtn = container.querySelector('#bdd-export-day-btn');
+    if (exportDayTopBtn) exportDayTopBtn.addEventListener('click', triggerDayExport);
+    if (exportDayBtn) exportDayBtn.addEventListener('click', triggerDayExport);
+
+    container.querySelectorAll('[data-archive-export-mod]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mod = btn.getAttribute('data-archive-export-mod');
+        if (!arch || !mod) return;
+        var res = arch.exportSingleModuleArchive(concreteStoreId, dayParts.ymd, mod);
+        if (handlers && handlers.onNotify) {
+          handlers.onNotify(
+            'Fichier ' + res.filename + ' exporté (' + res.count + ' fiche(s) → ' + res.targetPath + ').'
+          );
+        }
+      });
+    });
 
     var startEl = container.querySelector('#bdd-date-start');
     var endEl = container.querySelector('#bdd-date-end');

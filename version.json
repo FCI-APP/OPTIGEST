@@ -1,7 +1,10 @@
 {
-  "version": "20261230-42",
-  "updated_at": "2026-12-30T14:25:00Z",
+  "version": "20261230-43",
+  "app_version": "20261230-43",
+  "updated_at": "2026-12-30T15:30:00Z",
   "sync_mode": "firestore-realtime-onSnapshot",
+  "archive_mode": "firestore-text-json-hierarchy",
+  "archive_path_template": "archives/{storeId}/{YYYY}/{MM}/{DD}/{module}_{recordId}",
   "modules_active": [
     "prescriptions",
     "clients",

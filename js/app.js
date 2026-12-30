@@ -583,6 +583,9 @@
     }
 
     function getLoadedAppVersion() {
+      if (window.APP_VERSION) {
+        return String(window.APP_VERSION).trim();
+      }
       if (window.OPTIGEST_APP_VERSION) {
         return String(window.OPTIGEST_APP_VERSION).trim();
       }
@@ -675,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20261230-42';
+      var ver = getLoadedAppVersion() || '20261230-43';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker

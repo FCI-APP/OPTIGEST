@@ -342,13 +342,14 @@
     if (!isSyncedCollection(collectionName) || !docRecord || !docRecord.id) {
       return Promise.resolve(false);
     }
-    var db = getDb();
-    if (!db) {
-      return Promise.resolve(false);
-    }
     var ctx = resolveWriteContext(docRecord);
+    var cleanedRecord =
+      window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.stripBinaryAndMedia === 'function'
+        ? window.OPTIGEST_ARCHIVE.stripBinaryAndMedia(docRecord)
+        : docRecord;
+
     var payload = sanitizeForFirestore(
-      Object.assign({}, docRecord, {
+      Object.assign({}, cleanedRecord, {
         id: String(docRecord.id),
         tenant_id: ctx.tenant_id,
         store_id: ctx.store_id,
@@ -356,6 +357,21 @@
         _deleted: false
       })
     );
+
+    // Archivage automatique 100 % TEXTE (JSON uniquement) :
+    // archives/{storeId}/{YYYY}/{MM}/{DD}/{module}_{recordId}
+    if (window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.archiveRecord === 'function') {
+      window.OPTIGEST_ARCHIVE.archiveRecord(collectionName, payload, {
+        storeId: ctx.store_id,
+        tenantId: ctx.tenant_id
+      });
+    }
+
+    var db = getDb();
+    if (!db) {
+      return Promise.resolve(false);
+    }
+
     return db
       .collection(collectionName)
       .doc(String(docRecord.id))
@@ -885,13 +901,55 @@
       return null;
     }
 
-    var profileSnap = await db.collection(COLLECTIONS.PROFILES).doc(uid).get();
+    // 1. Priorité au Custom Claim Firebase Auth (request.auth.token.storeId)
+    var auth = getCloudAuth();
+    var claimStoreId = '';
+    var claimTenantId = '';
+    var claimRole = '';
+    if (auth && auth.currentUser && typeof auth.currentUser.getIdTokenResult === 'function') {
+      try {
+        var tokenRes = await auth.currentUser.getIdTokenResult();
+        if (tokenRes && tokenRes.claims) {
+          claimStoreId = String(tokenRes.claims.storeId || tokenRes.claims.store_id || '').trim();
+          claimTenantId = String(tokenRes.claims.tenantId || tokenRes.claims.tenant_id || '').trim();
+          claimRole = String(tokenRes.claims.role || '').trim();
+        }
+      } catch (e) {
+        // Repli sur profiles/{uid}
+      }
+    }
+
+    var profileSnap = await db.collection(COLLECTIONS.PROFILES).doc(uid).get().catch(function () {
+      return { exists: false };
+    });
+
+    if (!profileSnap.exists && claimStoreId) {
+      return {
+        uid: uid,
+        tenantId: claimTenantId || DEV_PROFILE.tenant_id,
+        role: claimRole || 'optician',
+        status: 'active',
+        isAdmin: claimRole === 'super_admin' || claimRole === 'owner' || claimRole === 'admin',
+        fullName: (auth && auth.currentUser && (auth.currentUser.displayName || auth.currentUser.email)) || '',
+        allowedStoreIds: [claimStoreId],
+        stores: [
+          {
+            id: claimStoreId,
+            code: claimStoreId,
+            name: 'Magasin ' + claimStoreId,
+            shortName: claimStoreId,
+            scopeLabel: 'store_id = ' + claimStoreId + ' (JWT Claim)'
+          }
+        ]
+      };
+    }
+
     if (!profileSnap.exists) {
-      throw new Error('Profil introuvable dans Firestore (profiles/' + uid + ').');
+      throw new Error('Profil introuvable dans Firestore (profiles/' + uid + ') et aucun claim storeId trouvé.');
     }
     var profile = profileSnap.data();
-    var tenantId = profile.tenant_id;
-    var role = profile.role || 'seller';
+    var tenantId = profile.tenant_id || claimTenantId || DEV_PROFILE.tenant_id;
+    var role = profile.role || claimRole || 'seller';
     var status = profile.status || 'active';
     var isAdmin = role === 'super_admin' || role === 'owner' || role === 'admin';
 
