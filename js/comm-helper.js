@@ -849,6 +849,14 @@
 
     function renderRecipients() {
       if (!rcptListEl) return;
+      if (recipients.length === 0) {
+        rcptListEl.innerHTML =
+          '<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px dashed var(--color-border);border-radius:999px;background:var(--color-surface);font-size:12px;color:var(--color-text-secondary);">' +
+          'Exemple par défaut : <strong>+21206XXXXXXXX</strong> — ajoutez le vrai numéro du client ci-dessous' +
+          '</span>';
+        updateRcptCount();
+        return;
+      }
       rcptListEl.innerHTML = recipients
         .map(function (r, idx) {
           return (
@@ -877,6 +885,10 @@
 
     function updateRcptCount() {
       if (!rcptCountEl) return;
+      if (recipients.length === 0) {
+        rcptCountEl.textContent = 'Aucun numéro réel saisi';
+        return;
+      }
       var active = recipients.filter(function (r) { return r.checked; }).length;
       rcptCountEl.textContent = active + ' / ' + recipients.length + ' sélectionné(s)';
     }
@@ -920,7 +932,8 @@
           .filter(function (r) { return r.checked; })
           .map(function (r) { return r.info; });
         if (selectedPhones.length === 0) {
-          if (statusEl) statusEl.textContent = 'Veuillez sélectionner au moins un numéro destinataire.';
+          if (statusEl) statusEl.textContent = 'Veuillez ajouter ou sélectionner au moins un numéro réel du destinataire.';
+          if (addPhoneInput) addPhoneInput.focus();
           return;
         }
         var finalMsg = textarea ? textarea.value.trim() : '';
@@ -956,11 +969,11 @@
 
   function sendWhatsApp(opts) {
     var phoneList = collectTargetPhones(opts);
-    if (phoneList.length === 0) {
-      openClientPhonePrompt(opts, 'wa');
-      return false;
-    }
     if (opts.skipChoice) {
+      if (phoneList.length === 0) {
+        openClientPhonePrompt(opts, 'wa');
+        return false;
+      }
       return executeSendWhatsApp(opts, phoneList);
     }
     openMessageChoiceModal('wa', opts, phoneList);
@@ -969,11 +982,11 @@
 
   function sendSms(opts) {
     var phoneList = collectTargetPhones(opts);
-    if (phoneList.length === 0) {
-      openClientPhonePrompt(opts, 'sms');
-      return false;
-    }
     if (opts.skipChoice) {
+      if (phoneList.length === 0) {
+        openClientPhonePrompt(opts, 'sms');
+        return false;
+      }
       return executeSendSms(opts, phoneList);
     }
     openMessageChoiceModal('sms', opts, phoneList);
