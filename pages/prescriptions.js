@@ -290,6 +290,8 @@
     'Livrée'
   ];
 
+  var DRAFT_STORAGE_KEY = 'optigest_prs_draft_v1';
+
   var localState = {
     loadedId: null,
     selectedClientKey: '',
@@ -298,6 +300,42 @@
     confirmDeleteOpen: false,
     form: null
   };
+
+  function loadDraftFromStorage() {
+    try {
+      var raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+      var parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && parsed.form && typeof parsed.form === 'object') {
+        return parsed;
+      }
+    } catch (_e) {
+      // ignore
+    }
+    return null;
+  }
+
+  function saveDraftToStorage() {
+    try {
+      if (!localState.form) return;
+      window.localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          loadedId: localState.loadedId || null,
+          form: localState.form
+        })
+      );
+    } catch (_e) {
+      // ignore
+    }
+  }
+
+  function clearDraftFromStorage() {
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch (_e) {
+      // ignore
+    }
+  }
 
   function todayYmd() {
     var d = new Date();
@@ -389,7 +427,13 @@
   }
 
   if (!localState.form) {
-    localState.form = createEmptyForm(true);
+    var initialDraft = loadDraftFromStorage();
+    if (initialDraft) {
+      localState.form = Object.assign(createEmptyForm(true), initialDraft.form);
+      localState.loadedId = initialDraft.loadedId || null;
+    } else {
+      localState.form = createEmptyForm(true);
+    }
   }
 
   function escapeHtml(str) {
@@ -762,7 +806,16 @@
     });
 
     var lookup = getClientOptionsAndVisits(storeClients, storePrescriptions);
-    var f = localState.form || createEmptyForm(true);
+    if (!localState.form) {
+      var savedDraft = loadDraftFromStorage();
+      if (savedDraft) {
+        localState.form = Object.assign(createEmptyForm(true), savedDraft.form);
+        localState.loadedId = savedDraft.loadedId || null;
+      } else {
+        localState.form = createEmptyForm(true);
+      }
+    }
+    var f = localState.form;
     var fin = computeFinancials(f);
 
     var rangeList = LENS_RANGES_BY_BRAND[f.lens_brand] || ALL_LENS_RANGES;
@@ -1278,6 +1331,7 @@
         if (el.hasAttribute('data-prs-calc')) {
           refreshCalculatedFields();
         }
+        saveDraftToStorage();
       });
     });
 
@@ -1290,6 +1344,7 @@
           checked.push(item.value);
         });
         localState.form[name] = checked;
+        saveDraftToStorage();
       });
     });
 
@@ -1661,6 +1716,7 @@
         localState.selectedClientKey = '';
         localState.selectedPrescriptionId = '';
         localState.form = createEmptyForm(false);
+        clearDraftFromStorage();
         setFeedback('success', 'Prescription de « ' + payload.client_name + ' » archivée et synchronisée avec toutes les feuilles. La feuille a été vidée.');
         renderPrescriptionsPage(container, state, handlers);
       });
@@ -1692,6 +1748,7 @@
         }
         localState.loadedId = found.id;
         localState.form = mapPrescriptionToForm(found, clients);
+        saveDraftToStorage();
         setFeedback(
           'success',
           'Fiche de « ' +
@@ -1784,6 +1841,7 @@
         localState.loadedId = null;
         localState.selectedPrescriptionId = '';
         localState.form = createEmptyForm(false);
+        clearDraftFromStorage();
         setFeedback('success', 'La fiche de prescription a été supprimée de la base de données et la feuille a été vidée.');
         renderPrescriptionsPage(container, state, handlers);
       });
@@ -1806,11 +1864,13 @@
           localState.form.frame_color_code = colorSel.value;
           if (colorSwatch) colorSwatch.style.background = getColorSwatchCss(colorSel.value);
         }
+        saveDraftToStorage();
       });
     }
     if (colorCustom) {
       colorCustom.addEventListener('input', function () {
         localState.form.frame_color_code = colorCustom.value;
+        saveDraftToStorage();
       });
     }
 
@@ -1858,6 +1918,7 @@
           if (Array.isArray(pf.activities) && pf.activities.length > 0) {
             localState.form.activities = pf.activities;
           }
+          saveDraftToStorage();
           setFeedback('success', 'Aperçu appliqué à la fiche Prescriptions. Vérifiez les champs avant d’archiver.');
           renderPrescriptionsPage(container, state, handlers);
         }
@@ -1945,6 +2006,7 @@
   function clearPrescriptionsForm() {
     localState.loadedId = null;
     localState.form = createEmptyForm(false);
+    clearDraftFromStorage();
     localState.feedback = {
       type: 'success',
       message: 'Tous les champs de la feuille Prescriptions ont été vidés.'
@@ -2040,6 +2102,7 @@
       order_status: 'Commandée au laboratoire',
       signature_agreed: true
     });
+    saveDraftToStorage();
     localState.feedback = {
       type: 'success',
       message: 'Dossier de démonstration chargé dans la feuille Prescriptions.'
