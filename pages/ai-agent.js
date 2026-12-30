@@ -1142,9 +1142,12 @@
             rec.onresult = function (event) {
               var interim = '';
               function normalizeVoiceNewlines(txt) {
-                return String(txt || '')
-                  .replace(/(?:^|[\s,.;:!?]+)(?:(?:aller|retour(?:ner)?|passe[rz]?|mets?|mettre|revenir|reviens)\s+)?[àa]\s+la\s+(?:ligne|lignes|libne|line|linge)[.,;:!?]*(?=\s|$)/gi, '\n')
-                  .replace(/(?:^|[\s,.;:!?]+)(?:(?:à\s+l['’])?alin[ée]a|(?:nouvelle|saut\s+de)\s+ligne)[.,;:!?]*(?=\s|$)/gi, '\n')
+                var s = String(txt || '');
+                if (typeof s.normalize === 'function') {
+                  s = s.normalize('NFC');
+                }
+                return s
+                  .replace(/(?:^|[\s,.;:!?]+)(?:(?:aller|retour(?:ner)?|passe[rz]?|mets?|mettre|revenir|reviens|va|vas|allez)\s+)?(?:[àaÀA]\s+la\s+(?:lignes?|libne|line|linge)|sur\s+la\s+ligne|ligne\s+suivante|(?:à\s+l['’])?alin[ée]a|(?:nouvelle|saut\s+de)\s+ligne)[.,;:!?]*(?=\s|$)/gi, '\n')
                   .replace(/[ \t]*\n[ \t]*/g, '\n')
                   .replace(/^[ \t]+/, '');
               }
