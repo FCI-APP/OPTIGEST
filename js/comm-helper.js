@@ -44,7 +44,7 @@
     } else if (cleaned.charAt(0) !== '+' && /^\d{9,15}$/.test(cleaned)) {
       cleaned = '+212' + cleaned;
     }
-    var digitsOnly = cleaned.replace(/^\+2120([5-7]\d{8})$/, '212$1').replace(/\D/g, '');
+    var digitsOnly = cleaned.replace(/\D/g, '');
     var valid = /^\+\d{9,15}$/.test(cleaned) && digitsOnly.length >= 9;
     return {
       valid: valid,
@@ -416,7 +416,7 @@
       '</div>' +
       '<form id="comm-phone-form" class="modal-form">' +
       '<div class="modal-form__field">' +
-      '<label for="comm-phone-input">Saisissez le numéro du client (+21206XXXXXXXX ou 06XXXXXXXX)</label>' +
+      '<label for="comm-phone-input">Saisissez le numéro du client (+212XXXXXXXXXX ou 06XXXXXXXX)</label>' +
       '<input type="tel" id="comm-phone-input" required placeholder="0661-000000" value="' +
       escapeHtml(opts.phone || '') +
       '">' +
@@ -448,7 +448,7 @@
       e.preventDefault();
       var info = cleanPhoneNumber(inp ? inp.value : '');
       if (!info.valid) {
-        if (opts.onNotify) opts.onNotify('Numéro invalide. Exemple : 0661123456 ou +2120661123456.');
+        if (opts.onNotify) opts.onNotify('Numéro invalide. Exemple : 0661123456 ou +212661123456.');
         return;
       }
       saveClientPhone(opts.clientId, opts.clientName, opts.storeId, info.e164);
@@ -634,7 +634,7 @@
       '</div>' +
       '<div id="comm-rcpt-list" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>' +
       '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
-      '<input type="tel" id="comm-add-phone-input" class="clients-toolbar__search" style="flex:1;min-width:170px;" placeholder="Ajouter un autre N° (+21206... / 06...)">' +
+      '<input type="tel" id="comm-add-phone-input" class="clients-toolbar__search" style="flex:1;min-width:170px;" placeholder="Ajouter un autre N° (+212... / 06...)">' +
       '<button type="button" class="btn btn--secondary btn--sm" id="comm-add-phone-btn">+ Ajouter un numéro</button>' +
       '</div>' +
       '<div id="comm-add-phone-err" style="font-size:11.5px;color:#B91C1C;margin-top:4px;min-height:14px;"></div>' +
@@ -852,7 +852,7 @@
       if (recipients.length === 0) {
         rcptListEl.innerHTML =
           '<span style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px dashed var(--color-border);border-radius:999px;background:var(--color-surface);font-size:12px;color:var(--color-text-secondary);">' +
-          'Exemple par défaut : <strong>+21206XXXXXXXX</strong> — ajoutez le vrai numéro du client ci-dessous' +
+          'Exemple par défaut : <strong>+212XXXXXXXXXX</strong> — ajoutez le vrai numéro du client ci-dessous' +
           '</span>';
         updateRcptCount();
         return;
@@ -897,7 +897,7 @@
       if (!addPhoneInput) return;
       var info = cleanPhoneNumber(addPhoneInput.value);
       if (!info.valid) {
-        if (addPhoneErr) addPhoneErr.textContent = 'Numéro invalide. Exemple : 0661123456 ou +2120661123456.';
+        if (addPhoneErr) addPhoneErr.textContent = 'Numéro invalide. Exemple : 0661123456 ou +212661123456.';
         addPhoneInput.focus();
         return;
       }
@@ -1072,7 +1072,7 @@
       ') :</label>' +
       '<input type="tel" id="' +
       escapeHtml(prefix) +
-      '-sender-phone" class="clients-toolbar__search" style="width:165px;" placeholder="+21206XXXXXXXX" value="' +
+      '-sender-phone" class="clients-toolbar__search" style="width:165px;" placeholder="+212XXXXXXXXXX" value="' +
       escapeHtml(s.storePhone) +
       '">' +
       '<button type="button" class="btn btn--primary btn--sm" id="' +
@@ -1092,7 +1092,7 @@
       saveBtn.addEventListener('click', function () {
         var check = cleanPhoneNumber(senderInput.value);
         if (!check.valid) {
-          if (onNotify) onNotify('Numéro opticien invalide. Format attendu : +21206XXXXXXXX.');
+          if (onNotify) onNotify('Numéro opticien invalide. Format attendu : +212XXXXXXXXXX.');
           senderInput.focus();
           return;
         }

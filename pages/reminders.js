@@ -587,7 +587,7 @@
       escapeHtml(senderState.storeKey) +
       ')</label>' +
       '<div style="display:flex;gap:8px;">' +
-      '<input type="tel" id="rem-sender-phone" class="clients-toolbar__search" style="flex:1;" placeholder="+21206XXXXXXXX" value="' +
+      '<input type="tel" id="rem-sender-phone" class="clients-toolbar__search" style="flex:1;" placeholder="+212XXXXXXXXXX" value="' +
       escapeHtml(senderState.storePhone) +
       '">' +
       '<button type="button" class="btn btn--primary btn--sm" id="rem-save-sender">Enregistrer</button>' +
@@ -757,7 +757,7 @@
         var check = cleanPhoneNumber(senderInput.value);
         if (!check.valid) {
           if (handlers && handlers.onNotify) {
-            handlers.onNotify('Numéro expéditeur invalide. Utilisez le format +21206XXXXXXXX.');
+            handlers.onNotify('Numéro expéditeur invalide. Utilisez le format +212XXXXXXXXXX.');
           }
           senderInput.focus();
           return;
