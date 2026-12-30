@@ -319,13 +319,16 @@
     document.getElementById('comm-sms-confirm').addEventListener('click', function () {
       var val = document.getElementById('comm-sms-msg-val').value;
       var editedPhone = document.getElementById('comm-sms-phone-val').value;
-      var saved = recordSentReminder(
-        Object.assign({}, opts, {
-          channel: 'SMS',
-          phone: editedPhone || opts.phone || phoneInfo.e164,
-          message: val
-        })
-      );
+      var saved = null;
+      if (!opts.skipRecord) {
+        saved = recordSentReminder(
+          Object.assign({}, opts, {
+            channel: 'SMS',
+            phone: editedPhone || opts.phone || phoneInfo.e164,
+            message: val
+          })
+        );
+      }
       close();
       if (opts.onNotify) {
         opts.onNotify('SMS marqué comme envoyé et enregistré dans Rappels (' + (opts.clientName || 'Client') + ').');
@@ -333,7 +336,7 @@
       if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
         window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
       }
-      if (opts.onDone) opts.onDone(saved);
+      if (opts.onDone) opts.onDone(saved, val);
     });
   }
 
@@ -422,54 +425,49 @@
     });
   }
 
-  function sendWhatsApp(opts) {
+  function executeSendWhatsApp(opts, phoneInfo) {
     var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
-    var phoneInfo = resolveTargetPhone(rawPhone, opts.storeId);
-    if (!phoneInfo.valid) {
-      openClientPhonePrompt(opts, 'wa');
-      return false;
-    }
     var waUrl = 'https://wa.me/' + phoneInfo.waDigits + '?text=' + encodeURIComponent(opts.message || '');
     window.open(waUrl, '_blank', 'noopener,noreferrer');
-    var saved = recordSentReminder(
-      Object.assign({}, opts, {
-        channel: 'WhatsApp',
-        phone: rawPhone || phoneInfo.e164
-      })
-    );
-    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
-      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
-    }
-    if (opts.onNotify) {
-      opts.onNotify('WhatsApp ouvert pour ' + phoneInfo.e164 + ' et enregistré (Envoyé) dans Rappels.');
-    }
-    if (opts.onDone) opts.onDone(saved);
-    return true;
-  }
-
-  function sendSms(opts) {
-    var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
-    var phoneInfo = resolveTargetPhone(rawPhone, opts.storeId);
-    if (!phoneInfo.valid) {
-      openClientPhonePrompt(opts, 'sms');
-      return false;
-    }
-
-    if (isMobileOrTablet()) {
-      window.open(buildSmsUrl(phoneInfo.e164, opts.message || ''), '_self');
-      var saved = recordSentReminder(
+    var saved = null;
+    if (!opts.skipRecord) {
+      saved = recordSentReminder(
         Object.assign({}, opts, {
-          channel: 'SMS',
+          channel: 'WhatsApp',
           phone: rawPhone || phoneInfo.e164
         })
       );
       if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
         window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
       }
+    }
+    if (opts.onNotify) {
+      opts.onNotify('WhatsApp ouvert pour ' + phoneInfo.e164 + ' et enregistré (Envoyé) dans Rappels.');
+    }
+    if (opts.onDone) opts.onDone(saved, opts.message || '');
+    return true;
+  }
+
+  function executeSendSms(opts, phoneInfo) {
+    var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
+    if (isMobileOrTablet()) {
+      window.open(buildSmsUrl(phoneInfo.e164, opts.message || ''), '_self');
+      var saved = null;
+      if (!opts.skipRecord) {
+        saved = recordSentReminder(
+          Object.assign({}, opts, {
+            channel: 'SMS',
+            phone: rawPhone || phoneInfo.e164
+          })
+        );
+        if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+          window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+        }
+      }
       if (opts.onNotify) {
         opts.onNotify('Application Messages ouverte pour ' + phoneInfo.e164 + ' et enregistrée (Envoyé) dans Rappels.');
       }
-      if (opts.onDone) opts.onDone(saved);
+      if (opts.onDone) opts.onDone(saved, opts.message || '');
     } else {
       copyToClipboard(opts.message || '', function () {});
       openPcSmsModal(
@@ -480,6 +478,289 @@
         opts.onNotify('Message copié dans le presse-papiers. Fenêtre SMS PC ouverte.');
       }
     }
+    return true;
+  }
+
+  function buildFallbackAiMessage(channel, opts, tone, currentText) {
+    var base = String(currentText || opts.message || '').trim();
+    var name = String(opts.clientName || 'Client').trim();
+    var ref = String(opts.orderRef || '').trim();
+    var type = String(opts.reminderType || 'Suivi opticien').trim();
+    if (!base) {
+      base =
+        'Bonjour ' +
+        name +
+        ', votre opticien vous informe concernant votre dossier' +
+        (ref ? ' (' + ref + ')' : '') +
+        ' : ' +
+        type +
+        '. Merci de votre confiance.';
+    }
+    if (tone === 'Court & direct (SMS)') {
+      return base.replace(/\s+/g, ' ').slice(0, 155);
+    }
+    if (tone === 'Arabe / Darija') {
+      return (
+        'Salam ' +
+        name +
+        ', m3ak l-opticien dyalk. ' +
+        (ref ? 'Dossier ' + ref + ': ' : '') +
+        base
+      );
+    }
+    if (tone === 'Relance ferme mais courtoise (Impayé)') {
+      if (base.indexOf('Bonjour') === -1) base = 'Bonjour ' + name + ', ' + base;
+      if (base.indexOf('Merci') === -1) base += ' Merci de régulariser votre situation dès que possible.';
+      return base;
+    }
+    if (tone === 'Chaleureux & commercial (WhatsApp)' || channel === 'wa') {
+      if (base.indexOf('Bonjour') === -1) base = 'Bonjour ' + name + ' 😊, ' + base;
+      if (base.indexOf('Merci') === -1 && base.indexOf('équipe') === -1) {
+        base += ' À très bientôt en magasin !';
+      }
+      return base;
+    }
+    return base;
+  }
+
+  function openMessageChoiceModal(channel, opts, phoneInfo) {
+    var existing = document.getElementById('comm-choice-modal-backdrop');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    var channelLabel = channel === 'wa' ? 'WhatsApp' : 'SMS';
+    var wrapper = document.createElement('div');
+    wrapper.id = 'comm-choice-modal-backdrop';
+    wrapper.className = 'modal-backdrop';
+    wrapper.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="comm-choice-title" style="max-width:560px;">' +
+      '<div class="modal-card__header">' +
+      '<h3 class="modal-card__title" id="comm-choice-title">Envoi ' +
+      escapeHtml(channelLabel) +
+      ' — ' +
+      escapeHtml(opts.clientName || 'Client') +
+      '</h3>' +
+      '<button type="button" class="modal-card__close" id="comm-choice-close" aria-label="Fermer">&times;</button>' +
+      '</div>' +
+      '<div class="modal-card__body">' +
+      '<div style="font-size:12.5px;color:var(--color-text-secondary);margin-bottom:10px;">' +
+      'Destinataire : <strong>' +
+      escapeHtml(phoneInfo.e164) +
+      '</strong>' +
+      (opts.orderRef ? ' · Réf : <strong>' + escapeHtml(opts.orderRef) + '</strong>' : '') +
+      '</div>' +
+      '<div style="font-size:13px;font-weight:700;margin-bottom:8px;">Choisissez le mode de préparation du message :</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">' +
+      '<button type="button" class="btn btn--primary" id="comm-mode-ai" style="justify-content:center;padding:10px 12px;">' +
+      'Envoi automatique par IA' +
+      '</button>' +
+      '<button type="button" class="btn btn--secondary" id="comm-mode-manual" style="justify-content:center;padding:10px 12px;">' +
+      'Saisir manuellement' +
+      '</button>' +
+      '</div>' +
+      '<div id="comm-editor-zone" hidden style="border-top:1px solid var(--color-border);padding-top:12px;">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+      '<label for="comm-choice-tone" style="font-size:12px;font-weight:600;">Ton / Style :</label>' +
+      '<select id="comm-choice-tone" class="clients-toolbar__select" style="flex:1;min-width:190px;">' +
+      '<option value="Professionnel & standard">Professionnel &amp; standard</option>' +
+      '<option value="Chaleureux & commercial (WhatsApp)"' +
+      (channel === 'wa' ? ' selected' : '') +
+      '>Chaleureux &amp; commercial (WhatsApp)</option>' +
+      '<option value="Court & direct (SMS)"' +
+      (channel === 'sms' ? ' selected' : '') +
+      '>Court &amp; direct (SMS)</option>' +
+      '<option value="Relance ferme mais courtoise (Impayé)">Relance ferme mais courtoise (Impayé)</option>' +
+      '<option value="Arabe / Darija">Arabe / Darija</option>' +
+      '</select>' +
+      '</div>' +
+      '<div style="margin-bottom:8px;">' +
+      '<textarea id="comm-choice-textarea" class="ai-hub-composer__textarea" rows="5" style="width:100%;" placeholder="Saisissez ou modifiez votre message ici..."></textarea>' +
+      '</div>' +
+      '<div id="comm-choice-status" style="font-size:12px;color:var(--color-text-secondary);margin-bottom:8px;min-height:16px;"></div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn--secondary btn--sm" id="comm-choice-improve-ai">Améliorer par IA</button>' +
+      '<button type="button" class="btn btn--ghost btn--sm" id="comm-choice-clear">Vider</button>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;">' +
+      '<button type="button" class="btn btn--ghost btn--sm" id="comm-choice-cancel">Annuler</button>' +
+      '<button type="button" class="btn btn--primary btn--sm" id="comm-choice-confirm">Confirmer l’envoi</button>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      '</div>';
+
+    document.body.appendChild(wrapper);
+
+    var editorZone = document.getElementById('comm-editor-zone');
+    var modeAiBtn = document.getElementById('comm-mode-ai');
+    var modeManualBtn = document.getElementById('comm-mode-manual');
+    var toneSel = document.getElementById('comm-choice-tone');
+    var textarea = document.getElementById('comm-choice-textarea');
+    var statusEl = document.getElementById('comm-choice-status');
+    var improveBtn = document.getElementById('comm-choice-improve-ai');
+    var clearBtn = document.getElementById('comm-choice-clear');
+    var confirmBtn = document.getElementById('comm-choice-confirm');
+
+    function close() {
+      if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
+    }
+
+    function setBusy(isBusy, msg) {
+      if (modeAiBtn) modeAiBtn.disabled = isBusy;
+      if (improveBtn) improveBtn.disabled = isBusy;
+      if (confirmBtn) confirmBtn.disabled = isBusy;
+      if (statusEl) statusEl.textContent = msg || '';
+    }
+
+    function runAiGeneration(isImprove) {
+      var tone = toneSel ? toneSel.value : 'Professionnel & standard';
+      var currentTxt = textarea ? textarea.value.trim() : '';
+      var aiBanner = window.OPTIGEST_AI_BANNER;
+      var settings = aiBanner && aiBanner.loadSettings ? aiBanner.loadSettings() : { modelId: 'gemini-3.5-flash-lite', apiKey: '' };
+
+      if (!settings.apiKey || !aiBanner || !aiBanner.callGemini) {
+        var fallback = buildFallbackAiMessage(channel, opts, tone, currentTxt);
+        if (textarea) {
+          textarea.value = fallback;
+          textarea.focus();
+        }
+        setBusy(false, 'Message préparé automatiquement (configurez une clé API Gemini dans Agent Opticien IA pour la rédaction IA avancée).');
+        return;
+      }
+
+      setBusy(true, isImprove ? 'Amélioration du message par l’IA en cours...' : 'Génération automatique du message par l’IA...');
+      var sysPrompt =
+        'Tu es l’assistant de communication d’un magasin d’optique OPTIGEST au Maroc. ' +
+        'Rédige uniquement le message prêt à envoyer (sans préambule, sans guillemets, sans markdown) sur le canal ' +
+        channelLabel +
+        ', ton : ' +
+        tone +
+        '. N’invente aucune donnée absente du contexte.';
+      var userPrompt =
+        (isImprove
+          ? 'Améliore et reformule ce message pour qu’il soit clair, naturel et adapté au canal ' + channelLabel + ' :\n'
+          : 'Rédige un message prêt à envoyer pour ce client :\n') +
+        '- Client : ' +
+        (opts.clientName || 'Client') +
+        '\n- Référence : ' +
+        (opts.orderRef || '—') +
+        '\n- Motif : ' +
+        (opts.reminderType || 'Suivi') +
+        '\n- Base actuelle : ' +
+        (currentTxt || opts.message || '(aucun brouillon)') +
+        (channel === 'sms' ? '\nContrainte SMS : reste concis (idéalement <= 160-220 caractères).' : '');
+
+      aiBanner
+        .callGemini(sysPrompt, userPrompt, settings)
+        .then(function (reply) {
+          if (textarea) {
+            textarea.value = String(reply || '').replace(/\*\*/g, '').trim();
+            textarea.focus();
+          }
+          setBusy(false, isImprove ? 'Message amélioré par l’IA. Vous pouvez encore le modifier ou confirmer l’envoi.' : 'Message généré par l’IA. Vous pouvez le modifier ou confirmer l’envoi.');
+        })
+        .catch(function (err) {
+          var fallback = buildFallbackAiMessage(channel, opts, tone, currentTxt);
+          if (textarea) textarea.value = fallback;
+          setBusy(false, 'IA indisponible (' + (err && err.message ? err.message : 'erreur') + ') — message de secours prêt.');
+        });
+    }
+
+    wrapper.addEventListener('click', function (e) {
+      if (e.target === wrapper) close();
+    });
+    document.getElementById('comm-choice-close').addEventListener('click', close);
+    if (document.getElementById('comm-choice-cancel')) {
+      document.getElementById('comm-choice-cancel').addEventListener('click', close);
+    }
+
+    if (modeAiBtn) {
+      modeAiBtn.addEventListener('click', function () {
+        if (editorZone) editorZone.hidden = false;
+        modeAiBtn.className = 'btn btn--primary';
+        if (modeManualBtn) modeManualBtn.className = 'btn btn--secondary';
+        if (textarea && !textarea.value.trim()) {
+          textarea.value = opts.message || '';
+        }
+        runAiGeneration(false);
+      });
+    }
+
+    if (modeManualBtn) {
+      modeManualBtn.addEventListener('click', function () {
+        if (editorZone) editorZone.hidden = false;
+        modeManualBtn.className = 'btn btn--primary';
+        if (modeAiBtn) modeAiBtn.className = 'btn btn--secondary';
+        if (textarea) {
+          if (!textarea.value.trim() && opts.message) {
+            textarea.value = opts.message;
+          }
+          textarea.focus();
+        }
+        if (statusEl) {
+          statusEl.textContent = 'Mode manuel actif : saisissez ou modifiez le message, puis cliquez sur Améliorer par IA ou Confirmer l’envoi.';
+        }
+      });
+    }
+
+    if (improveBtn) {
+      improveBtn.addEventListener('click', function () {
+        runAiGeneration(true);
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        if (textarea) {
+          textarea.value = '';
+          textarea.focus();
+        }
+        if (statusEl) statusEl.textContent = 'Message vidé.';
+      });
+    }
+
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', function () {
+        var finalMsg = textarea ? textarea.value.trim() : '';
+        if (!finalMsg) {
+          if (statusEl) statusEl.textContent = 'Veuillez saisir ou générer un message avant de confirmer l’envoi.';
+          if (textarea) textarea.focus();
+          return;
+        }
+        close();
+        var nextOpts = Object.assign({}, opts, { message: finalMsg, skipChoice: true });
+        if (channel === 'wa') executeSendWhatsApp(nextOpts, phoneInfo);
+        else executeSendSms(nextOpts, phoneInfo);
+      });
+    }
+  }
+
+  function sendWhatsApp(opts) {
+    var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
+    var phoneInfo = resolveTargetPhone(rawPhone, opts.storeId);
+    if (!phoneInfo.valid) {
+      openClientPhonePrompt(opts, 'wa');
+      return false;
+    }
+    if (opts.skipChoice) {
+      return executeSendWhatsApp(opts, phoneInfo);
+    }
+    openMessageChoiceModal('wa', opts, phoneInfo);
+    return true;
+  }
+
+  function sendSms(opts) {
+    var rawPhone = opts.phone || lookupClientPhone(opts.clientId, opts.clientName, opts.storeId);
+    var phoneInfo = resolveTargetPhone(rawPhone, opts.storeId);
+    if (!phoneInfo.valid) {
+      openClientPhonePrompt(opts, 'sms');
+      return false;
+    }
+    if (opts.skipChoice) {
+      return executeSendSms(opts, phoneInfo);
+    }
+    openMessageChoiceModal('sms', opts, phoneInfo);
     return true;
   }
 

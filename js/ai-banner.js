@@ -786,6 +786,8 @@
 
   window.OPTIGEST_AI_BANNER = {
     renderHtml: renderHtml,
-    bindEvents: bindEvents
+    bindEvents: bindEvents,
+    loadSettings: loadSettings,
+    callGemini: callGemini
   };
 })();

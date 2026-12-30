@@ -894,6 +894,32 @@
       });
       if (!target) return;
 
+      if (window.OPTIGEST_COMM && window.OPTIGEST_COMM.sendWhatsApp) {
+        window.OPTIGEST_COMM.sendWhatsApp({
+          storeId: target.store_id || state.storeId,
+          tenantId: target.tenant_id || state.tenantId,
+          clientId: target.client_id || '',
+          clientName: target.client_name || 'Client',
+          phone: target.phone || '',
+          orderRef: target.order_ref || '',
+          reminderType: target.type || 'Rappel',
+          message: target.message || '',
+          skipRecord: true,
+          onNotify: handlers && handlers.onNotify,
+          onDone: function (_saved, finalMsg) {
+            if (finalMsg) {
+              var all = ensureRemindersSeeded().map(function (r) {
+                return r.id === id ? Object.assign({}, r, { message: finalMsg }) : r;
+              });
+              saveReminders(all);
+            }
+            markReminderAsSent(id);
+            renderRemindersPage(container, state, handlers);
+          }
+        });
+        return;
+      }
+
       var phoneInfo = resolveTargetPhone(target);
       if (!phoneInfo.valid) {
         if (handlers && handlers.onNotify) {
@@ -919,6 +945,32 @@
         return r.id === id;
       });
       if (!target) return;
+
+      if (window.OPTIGEST_COMM && window.OPTIGEST_COMM.sendSms) {
+        window.OPTIGEST_COMM.sendSms({
+          storeId: target.store_id || state.storeId,
+          tenantId: target.tenant_id || state.tenantId,
+          clientId: target.client_id || '',
+          clientName: target.client_name || 'Client',
+          phone: target.phone || '',
+          orderRef: target.order_ref || '',
+          reminderType: target.type || 'Rappel',
+          message: target.message || '',
+          skipRecord: true,
+          onNotify: handlers && handlers.onNotify,
+          onDone: function (_saved, finalMsg) {
+            if (finalMsg) {
+              var all = ensureRemindersSeeded().map(function (r) {
+                return r.id === id ? Object.assign({}, r, { message: finalMsg }) : r;
+              });
+              saveReminders(all);
+            }
+            markReminderAsSent(id);
+            renderRemindersPage(container, state, handlers);
+          }
+        });
+        return;
+      }
 
       var phoneInfo = resolveTargetPhone(target);
       if (!phoneInfo.valid) {
