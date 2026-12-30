@@ -1,6 +1,6 @@
 {
-  "version": "20261230-35",
-  "updated_at": "2026-12-30T12:45:00Z",
+  "version": "20261230-36",
+  "updated_at": "2026-12-30T12:57:00Z",
   "modules_active": [
     "prescriptions",
     "clients",

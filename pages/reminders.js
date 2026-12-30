@@ -161,7 +161,7 @@
     } catch (_e) {
       // ignore
     }
-    return { stores: {}, testMode: false, testPhone: '' };
+    return { stores: {} };
   }
 
   function saveSenderConfigAll(cfg) {
@@ -177,9 +177,7 @@
     var key = storeId && storeId !== 'ALL' ? storeId : 'MAG-A';
     return {
       storeKey: key,
-      storePhone: (cfg.stores && cfg.stores[key]) || '',
-      testMode: Boolean(cfg.testMode),
-      testPhone: cfg.testPhone || ''
+      storePhone: (cfg.stores && cfg.stores[key]) || ''
     };
   }
 
@@ -580,14 +578,10 @@
       (deviceIsMobile ? 'Mobile / Tablette' : 'PC (Windows / Bureau)') +
       '</strong>.</p>' +
       '</div>' +
-      '<span class="status-badge ' +
-      (senderState.testMode ? 'status-badge--avance' : 'status-badge--livree') +
-      '"><span class="status-badge__dot" aria-hidden="true"></span>' +
-      (senderState.testMode ? 'Mode test actif' : 'Envoi client actif') +
-      '</span>' +
+      '<span class="status-badge status-badge--livree"><span class="status-badge__dot" aria-hidden="true"></span>Envoi client actif</span>' +
       '</div>' +
       '<div class="panel-card__body" style="padding:14px 18px;">' +
-      '<div class="prs-grid prs-grid--3" style="align-items:end;gap:12px;">' +
+      '<div class="prs-grid prs-grid--2" style="align-items:end;gap:12px;">' +
       '<div>' +
       '<label for="rem-sender-phone" class="shell-card__meta-label" style="display:block;margin-bottom:4px;">Numéro de l’opticien (expéditeur — ' +
       escapeHtml(senderState.storeKey) +
@@ -599,22 +593,8 @@
       '<button type="button" class="btn btn--primary btn--sm" id="rem-save-sender">Enregistrer</button>' +
       '</div>' +
       '</div>' +
-      '<div>' +
-      '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:0.9rem;margin-bottom:6px;">' +
-      '<input type="checkbox" id="rem-test-mode"' +
-      (senderState.testMode ? ' checked' : '') +
-      '> Mode test (utiliser mon numéro)' +
-      '</label>' +
-      '<input type="tel" id="rem-test-phone" class="clients-toolbar__search" style="width:100%;" placeholder="Mon numéro de test (+2126XXXXXXXX)" value="' +
-      escapeHtml(senderState.testPhone) +
-      '"' +
-      (!senderState.testMode ? ' disabled' : '') +
-      '>' +
-      '</div>' +
       '<div style="font-size:0.84rem;color:var(--color-text-muted);line-height:1.4;">' +
-      (senderState.testMode
-        ? 'Les tests WhatsApp / SMS seront envoyés vers votre numéro de test sans modifier le numéro enregistré du magasin.'
-        : 'WhatsApp ouvre wa.me avec le message prérempli. Sur PC, le bouton SMS copie le message et ouvre une fenêtre dédiée sans popup Windows.') +
+      'WhatsApp ouvre wa.me avec le message prérempli. Sur PC, le bouton SMS copie le message et ouvre une fenêtre dédiée sans popup Windows.' +
       '</div>' +
       '</div>' +
       '</div>' +
@@ -627,9 +607,7 @@
       : null;
 
     var smsCleaned = smsTargetItem
-      ? cleanPhoneNumber(
-          senderState.testMode && senderState.testPhone ? senderState.testPhone : smsTargetItem.phone
-        )
+      ? cleanPhoneNumber(smsTargetItem.phone)
       : { valid: false, e164: '' };
 
     var smsModalHtml = smsTargetItem
@@ -642,11 +620,6 @@
         '<button type="button" class="btn btn--ghost btn--sm" id="rem-sms-modal-close" aria-label="Fermer">✕</button>' +
         '</div>' +
         '<div class="modal-form" style="display:grid;gap:14px;">' +
-        (senderState.testMode && senderState.testPhone
-          ? '<div class="ai-guardrail-box" role="note"><strong>Mode test actif :</strong> envoi ciblé sur votre numéro de test (<code>' +
-            escapeHtml(smsCleaned.e164) +
-            '</code>) sans écraser la fiche client.</div>'
-          : '') +
         '<div>' +
         '<label class="shell-card__meta-label" style="display:block;margin-bottom:4px;">Numéro du client (nettoyé)</label>' +
         '<div style="display:flex;gap:8px;align-items:center;">' +
@@ -778,8 +751,6 @@
 
     var senderInput = document.getElementById('rem-sender-phone');
     var saveSenderBtn = document.getElementById('rem-save-sender');
-    var testModeChk = document.getElementById('rem-test-mode');
-    var testPhoneInput = document.getElementById('rem-test-phone');
 
     if (saveSenderBtn && senderInput) {
       saveSenderBtn.addEventListener('click', function () {
@@ -799,33 +770,6 @@
           handlers.onNotify('Numéro expéditeur enregistré pour ' + senderState.storeKey + ' : ' + check.e164);
         }
         renderRemindersPage(container, state, handlers);
-      });
-    }
-
-    if (testModeChk) {
-      testModeChk.addEventListener('change', function () {
-        var cfg = loadSenderConfigAll();
-        cfg.testMode = Boolean(testModeChk.checked);
-        if (testPhoneInput && testPhoneInput.value.trim()) {
-          var tp = cleanPhoneNumber(testPhoneInput.value);
-          cfg.testPhone = tp.valid ? tp.e164 : testPhoneInput.value.trim();
-        }
-        saveSenderConfigAll(cfg);
-        renderRemindersPage(container, state, handlers);
-      });
-    }
-
-    if (testPhoneInput) {
-      testPhoneInput.addEventListener('change', function () {
-        var cfg = loadSenderConfigAll();
-        var rawVal = testPhoneInput.value.trim();
-        if (!rawVal) {
-          cfg.testPhone = '';
-        } else {
-          var tp = cleanPhoneNumber(rawVal);
-          cfg.testPhone = tp.valid ? tp.e164 : rawVal;
-        }
-        saveSenderConfigAll(cfg);
       });
     }
 
@@ -854,9 +798,6 @@
 
     function getActiveSenderLabel() {
       var curSender = getStoreSenderState(state.storeId);
-      if (curSender.testMode && curSender.testPhone) {
-        return curSender.testPhone + ' (test)';
-      }
       return curSender.storePhone || 'Numéro magasin';
     }
 
@@ -876,14 +817,6 @@
     }
 
     function resolveTargetPhone(target) {
-      var curSender = getStoreSenderState(state.storeId);
-      if (curSender.testMode) {
-        var testInputEl = document.getElementById('rem-test-phone');
-        var testVal = testInputEl ? testInputEl.value.trim() : curSender.testPhone;
-        if (testVal) {
-          return cleanPhoneNumber(testVal);
-        }
-      }
       return cleanPhoneNumber(target.phone);
     }
 
