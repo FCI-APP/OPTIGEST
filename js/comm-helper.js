@@ -192,10 +192,7 @@
     var data = window.OPTIGEST_DATA || {};
     if (!fb || !fb.localDb) return null;
 
-    var list = fb.localDb.getAll(fb.COLLECTIONS.REMINDERS);
-    if (!list || list.length === 0) {
-      list = (data.REMINDERS || []).slice();
-    }
+    var list = fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
 
     var nowIso = new Date().toISOString();
     var senderLabel = getActiveSenderLabel(opts.storeId);
@@ -997,15 +994,17 @@
     var fb = window.OPTIGEST_FIREBASE;
     var data = window.OPTIGEST_DATA || {};
     var list =
-      fb && fb.localDb && fb.localDb.getAll(fb.COLLECTIONS.REMINDERS).length > 0
-        ? fb.localDb.getAll(fb.COLLECTIONS.REMINDERS)
+      fb && fb.localDb && typeof fb.localDb.seedIfEmpty === 'function'
+        ? fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || [])
         : data.REMINDERS || [];
 
     var refKey = String(orderRef || '').trim().toLowerCase();
     var nameKey = String(clientName || '').trim().toLowerCase();
 
     var matches = list.filter(function (r) {
-      if (storeId && storeId !== 'ALL' && r.store_id && r.store_id !== storeId) return false;
+      if (!r) return false;
+      var sid = r.store_id || r.storeId || 'MAG-A';
+      if (storeId && storeId !== 'ALL' && sid !== storeId) return false;
       var rRef = String(r.order_ref || '').trim().toLowerCase();
       var rName = String(r.client_name || '').trim().toLowerCase();
       if (refKey && refKey !== '—' && rRef === refKey) return true;
@@ -1106,21 +1105,51 @@
     }
   }
 
-  function computeStoreAlertCounts(storeId) {
+  var AI_DISMISSED_ALERTS_KEY = 'optigest_ai_dismissed_alerts_v1';
+
+  function readAiDismissedMap() {
+    try {
+      var raw = window.localStorage.getItem(AI_DISMISSED_ALERTS_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeAiDismissedMap(map) {
+    try {
+      window.localStorage.setItem(AI_DISMISSED_ALERTS_KEY, JSON.stringify(map || {}));
+    } catch (e) {}
+  }
+
+  function normalizeOrdersFallback(rawOrders) {
+    return (rawOrders || []).map(function (o, idx) {
+      if (!o || typeof o !== 'object') return o;
+      return Object.assign({}, o, {
+        id: o.id || 'ord_' + String(idx + 1).padStart(3, '0'),
+        store_id: o.store_id || o.storeId || 'MAG-A'
+      });
+    });
+  }
+
+  function collectStoreAlertDetails(storeId) {
     var fb = window.OPTIGEST_FIREBASE;
     var data = window.OPTIGEST_DATA || {};
 
     function readCol(colName, fallback) {
       var list =
-        fb && fb.localDb
+        fb && fb.localDb && typeof fb.localDb.seedIfEmpty === 'function'
           ? fb.localDb.seedIfEmpty(colName, fallback || [])
           : fallback || [];
-      return list.filter(function (x) {
-        return !storeId || storeId === 'ALL' || !x.store_id || x.store_id === storeId;
+      return (list || []).filter(function (x) {
+        if (!x) return false;
+        var sid = x.store_id || x.storeId || 'MAG-A';
+        return !storeId || storeId === 'ALL' || sid === storeId;
       });
     }
 
-    var orders = readCol(fb ? fb.COLLECTIONS.ORDERS : 'orders', data.ORDERS);
+    var orders = readCol(fb ? fb.COLLECTIONS.ORDERS : 'orders', normalizeOrdersFallback(data.ORDERS));
     var products = readCol(fb ? fb.COLLECTIONS.PRODUCTS : 'products', data.PRODUCTS);
     var deliveries = readCol(fb ? fb.COLLECTIONS.DELIVERIES : 'deliveries', data.DELIVERIES);
     var payments = readCol(fb ? fb.COLLECTIONS.PAYMENTS : 'payments', data.PAYMENTS);
@@ -1128,35 +1157,111 @@
 
     var todayStr = todayYmd();
 
-    var ordersCount = orders.filter(function (o) {
+    var orderAlerts = orders.filter(function (o) {
       return o.status === 'Prête' || o.status === 'Prête en magasin' || o.dueState === 'blocked' || o.is_blocked;
-    }).length;
+    });
 
-    var inventoryCount = products.filter(function (p) {
+    var inventoryAlerts = products.filter(function (p) {
       return Number(p.stock_qty || 0) <= Number(p.min_stock_threshold || 3);
-    }).length;
+    });
 
-    var deliveriesCount = deliveries.filter(function (d) {
+    var deliveryAlerts = deliveries.filter(function (d) {
       return d.status === 'Prête' && Boolean(d.quality_checked) && (!d.scheduled_date || d.scheduled_date <= todayStr);
-    }).length;
+    });
 
-    var paymentsCount = payments.filter(function (p) {
+    var paymentAlerts = payments.filter(function (p) {
       return p.status === 'En retard' || p.status === 'Échéance due';
-    }).length;
+    });
 
-    var remindersCount = reminders.filter(function (r) {
+    var reminderAlerts = reminders.filter(function (r) {
       return r.status === 'À envoyer' || r.status === 'Planifié';
-    }).length;
+    });
 
-    var totalAlerts = ordersCount + inventoryCount + deliveriesCount + paymentsCount;
+    var activeKeys = [];
+    orderAlerts.forEach(function (o, i) {
+      activeKeys.push('ord:' + (o.id || o.ref || i));
+    });
+    inventoryAlerts.forEach(function (p, i) {
+      activeKeys.push('prd:' + (p.id || p.sku || i));
+    });
+    deliveryAlerts.forEach(function (d, i) {
+      activeKeys.push('del:' + (d.id || d.order_ref || i));
+    });
+    paymentAlerts.forEach(function (p, i) {
+      activeKeys.push('pay:' + (p.id || p.order_ref || i));
+    });
+    reminderAlerts.forEach(function (r, i) {
+      activeKeys.push('rem:' + (r.id || r.order_ref || i));
+    });
 
     return {
-      orders: ordersCount,
-      inventory: inventoryCount,
-      deliveries: deliveriesCount,
-      payments: paymentsCount,
-      reminders: remindersCount,
-      'ai-agent': totalAlerts,
+      ordersCount: orderAlerts.length,
+      inventoryCount: inventoryAlerts.length,
+      deliveriesCount: deliveryAlerts.length,
+      paymentsCount: paymentAlerts.length,
+      remindersCount: reminderAlerts.length,
+      activeKeys: activeKeys
+    };
+  }
+
+  function markAiAgentBadgeCleared(storeId) {
+    var sid = storeId || 'MAG-A';
+    var details = collectStoreAlertDetails(sid);
+    var map = readAiDismissedMap();
+    if (sid === 'ALL') {
+      ['ALL', 'MAG-A', 'MAG-B'].forEach(function (k) {
+        var d = collectStoreAlertDetails(k);
+        map[k] = d.activeKeys;
+      });
+    } else {
+      map[sid] = details.activeKeys;
+    }
+    writeAiDismissedMap(map);
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
+  }
+
+  function resetAiAgentBadgeDismissals(storeId) {
+    var sid = storeId || 'MAG-A';
+    var map = readAiDismissedMap();
+    if (sid === 'ALL') {
+      map = {};
+    } else {
+      delete map[sid];
+      delete map.ALL;
+    }
+    writeAiDismissedMap(map);
+  }
+
+  function computeStoreAlertCounts(storeId) {
+    var sid = storeId || 'MAG-A';
+    var details = collectStoreAlertDetails(sid);
+    var totalAlerts =
+      details.ordersCount +
+      details.inventoryCount +
+      details.deliveriesCount +
+      details.paymentsCount +
+      details.remindersCount;
+
+    var dismissedMap = readAiDismissedMap();
+    var dismissedList = Array.isArray(dismissedMap[sid]) ? dismissedMap[sid] : [];
+    var dismissedSet = {};
+    dismissedList.forEach(function (k) {
+      dismissedSet[k] = true;
+    });
+
+    var aiUnreadCount = details.activeKeys.filter(function (k) {
+      return !dismissedSet[k];
+    }).length;
+
+    return {
+      orders: details.ordersCount,
+      inventory: details.inventoryCount,
+      deliveries: details.deliveriesCount,
+      payments: details.paymentsCount,
+      reminders: details.remindersCount,
+      'ai-agent': aiUnreadCount,
       total: totalAlerts
     };
   }
@@ -1178,6 +1283,8 @@
     renderReminderBadgeHtml: renderReminderBadgeHtml,
     renderSenderBarHtml: renderSenderBarHtml,
     bindSenderBarEvents: bindSenderBarEvents,
-    computeStoreAlertCounts: computeStoreAlertCounts
+    computeStoreAlertCounts: computeStoreAlertCounts,
+    markAiAgentBadgeCleared: markAiAgentBadgeCleared,
+    resetAiAgentBadgeDismissals: resetAiAgentBadgeDismissals
   };
 })();

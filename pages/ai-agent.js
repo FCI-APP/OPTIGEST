@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg?v=' + (window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-48');
+  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg?v=' + (window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-49');
   var DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';
   var SETTINGS_SESSION_KEY = 'optigest_ai_settings_session_v1';
   var SETTINGS_LOCAL_KEY = 'optigest_ai_settings_local_v1';
@@ -185,18 +185,14 @@
 
   function getCollectionForStore(collectionName, fallback, storeId) {
     var fb = window.OPTIGEST_FIREBASE;
-    var list = [];
-    if (fb && fb.localDb) {
-      var stored = fb.localDb.getAll(collectionName);
-      if (stored && stored.length > 0) {
-        list = stored;
-      }
-    }
-    if (list.length === 0) {
-      list = (fallback || []).slice();
-    }
+    var list =
+      fb && fb.localDb && typeof fb.localDb.seedIfEmpty === 'function'
+        ? fb.localDb.seedIfEmpty(collectionName, fallback || [])
+        : (fallback || []).slice();
     return list.filter(function (item) {
-      return storeId === 'ALL' || !item.store_id || item.store_id === storeId;
+      if (!item) return false;
+      var sid = item.store_id || item.storeId || 'MAG-A';
+      return storeId === 'ALL' || sid === storeId;
     });
   }
 
@@ -1490,6 +1486,9 @@
         window.localStorage.removeItem(getHistoryKey(storeId));
       }
     } catch (e) {}
+    if (window.OPTIGEST_COMM && typeof window.OPTIGEST_COMM.markAiAgentBadgeCleared === 'function') {
+      window.OPTIGEST_COMM.markAiAgentBadgeCleared(storeId || 'MAG-A');
+    }
   }
 
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};

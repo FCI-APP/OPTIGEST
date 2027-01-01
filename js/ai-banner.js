@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg?v=' + (window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-48');
+  var AVATAR_SRC = 'assets/Logo_OPTIGEST.jpeg?v=' + (window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-49');
   var DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';
   var SETTINGS_SESSION_KEY = 'optigest_ai_settings_session_v1';
   var SETTINGS_LOCAL_KEY = 'optigest_ai_settings_local_v1';

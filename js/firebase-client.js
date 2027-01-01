@@ -746,6 +746,9 @@
     });
 
     writeLocalMirrorOnly(collectionName, normalizedNext);
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
 
     // Synchroniser le différentiel exact avec Cloud Firestore
     if (isSyncedCollection(collectionName) && getDb()) {
@@ -781,6 +784,9 @@
     );
     items.unshift(newItem);
     writeLocalMirrorOnly(collectionName, items);
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
     pushDocToFirestore(collectionName, newItem);
     return Promise.resolve(newItem);
   }
@@ -816,6 +822,9 @@
       next.unshift(updated);
     }
     writeLocalMirrorOnly(collectionName, next);
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
     if (updated) {
       pushDocToFirestore(collectionName, updated);
     }
@@ -831,6 +840,9 @@
       return item && item.id !== id;
     });
     writeLocalMirrorOnly(collectionName, items);
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
     deleteDocFromFirestore(collectionName, id, targetItem);
     return Promise.resolve(true);
   }
@@ -1331,7 +1343,13 @@
     demoMap[COLLECTIONS.CLIENTS] = data.CLIENTS || [];
     demoMap[COLLECTIONS.PRESCRIPTIONS] = data.PRESCRIPTIONS || [];
     demoMap[COLLECTIONS.PRODUCTS] = data.PRODUCTS || [];
-    demoMap[COLLECTIONS.ORDERS] = data.ORDERS || [];
+    demoMap[COLLECTIONS.ORDERS] = (data.ORDERS || []).map(function (o, idx) {
+      if (!o || typeof o !== 'object') return o;
+      return Object.assign({}, o, {
+        id: o.id || 'ord_' + String(idx + 1).padStart(3, '0'),
+        store_id: o.store_id || o.storeId || 'MAG-A'
+      });
+    });
     demoMap[COLLECTIONS.PAYMENTS] = (data.PAYMENTS || []).concat([
       { id: 'pay_006', tenant_id: 'demo-tenant', store_id: 'MAG-A' },
       { id: 'pay_007', tenant_id: 'demo-tenant', store_id: 'MAG-B' }
@@ -1387,6 +1405,10 @@
       });
     });
 
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
+
     emitDataSyncEvent({
       collection: cols.length === 1 ? cols[0] : 'MULTI',
       storeId: targetStore,
@@ -1395,6 +1417,9 @@
     });
 
     return Promise.all(deletePromises).then(function () {
+      if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+        window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+      }
       return { ok: true, storeId: targetStore, collections: cols, removedCount: removedCount };
     });
   }
@@ -1405,6 +1430,9 @@
 
     if (window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.clearStoreArchives === 'function') {
       window.OPTIGEST_ARCHIVE.clearStoreArchives(targetStore);
+    }
+    if (window.OPTIGEST_COMM && typeof window.OPTIGEST_COMM.resetAiAgentBadgeDismissals === 'function') {
+      window.OPTIGEST_COMM.resetAiAgentBadgeDismissals(targetStore);
     }
 
     return clearStoreCollections(targetStore, SYNCED_COLLECTIONS);

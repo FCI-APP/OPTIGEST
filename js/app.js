@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20270101-48';
+      var ver = getLoadedAppVersion() || '20270101-49';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker
@@ -841,6 +841,7 @@
         var mod = state.activeModuleId;
         if (mod === 'prescriptions' && pages.clearPrescriptionsForm) {
           pages.clearPrescriptionsForm();
+          renderSidebarNav();
           renderMainView();
           showToast('Tous les champs de la feuille Prescriptions ont été vidés.');
           return;
