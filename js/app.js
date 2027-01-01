@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20261230-46';
+      var ver = getLoadedAppVersion() || '20270101-47';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker
@@ -770,7 +770,7 @@
         ' pour <strong>' + storeLabel + '</strong> (PC et téléphone synchronisés).' +
         '</p>' +
         '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
-        'Les autres feuilles ainsi que vos jetons locaux (GitHub / Gemini) restent intacts.' +
+        'Les autres feuilles ainsi que votre clé API Gemini locale restent intactes.' +
         '</p>' +
         '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px;">' +
         '<button type="button" class="btn btn--secondary" id="sheet-clear-cancel">Annuler</button>' +
