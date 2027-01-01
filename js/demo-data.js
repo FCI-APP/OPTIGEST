@@ -97,10 +97,10 @@
       id: 'dashboard',
       code: 'Module 10',
       label: 'Analyse & Pilotage',
-      status: 'demo',
+      status: 'active',
       icon: ICONS.dashboard,
-      plannedPhase: 'Phase 1 (Mode démo actif)',
-      description: 'Vue synthétique des indicateurs du magasin actif, évolution des ventes en MAD et suivi des commandes récentes.'
+      plannedPhase: 'Module actif (alimenté exclusivement par BDD)',
+      description: 'KPI, évolution des ventes en MAD et dossiers récents calculés exclusivement depuis la BDD du magasin actif.'
     },
     {
       id: 'reminders',

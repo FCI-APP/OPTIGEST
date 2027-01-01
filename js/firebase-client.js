@@ -1435,6 +1435,408 @@
     return clearStoreCollections(targetStore, SYNCED_COLLECTIONS);
   }
 
+  // ==========================================================================
+  // GARDE-FOUS WORKFLOW & DÉCRÉMENTATION ATOMIQUE DU STOCK (TRANSACTION)
+  // ==========================================================================
+
+  var inFlightStockOps = {};
+
+  function updatePrescriptionWorkflow(prescriptionId, moduleKey, patch, reminderEntry) {
+    if (!prescriptionId) {
+      return Promise.resolve(null);
+    }
+    var list = readLocalCollection(COLLECTIONS.PRESCRIPTIONS);
+    var existing = list.find(function (p) {
+      return p && p.id === prescriptionId;
+    });
+    if (!existing) {
+      return Promise.resolve(null);
+    }
+
+    var nowIso = new Date().toISOString();
+    var prevWf = existing.workflowStatus && typeof existing.workflowStatus === 'object'
+      ? JSON.parse(JSON.stringify(existing.workflowStatus))
+      : {};
+    var nextWf = Object.assign({}, prevWf);
+
+    if (moduleKey && patch && typeof patch === 'object') {
+      nextWf[moduleKey] = Object.assign({}, prevWf[moduleKey] || {}, patch, {
+        updatedAt: nowIso
+      });
+    }
+
+    var nextRemindersLog = Array.isArray(existing.remindersLog)
+      ? existing.remindersLog.slice()
+      : [];
+    if (reminderEntry && typeof reminderEntry === 'object') {
+      var entryId = reminderEntry.id || 'rlog_' + Date.now().toString(36);
+      var alreadyLogged = nextRemindersLog.some(function (x) {
+        return x && x.id === entryId;
+      });
+      if (!alreadyLogged) {
+        nextRemindersLog.unshift(
+          Object.assign(
+            {
+              id: entryId,
+              sentAt: nowIso
+            },
+            reminderEntry
+          )
+        );
+      }
+    }
+
+    // Mise à jour ciblée : ne touche JAMAIS aux mesures optiques ni aux champs initiaux de Prescriptions
+    var updatedRecord = Object.assign({}, existing, {
+      workflowStatus: nextWf,
+      remindersLog: nextRemindersLog,
+      updated_at: nowIso
+    });
+    if (moduleKey === 'commande' && patch && patch.status) {
+      updatedRecord.order_status = patch.status;
+    }
+
+    var nextList = list.map(function (p) {
+      return p && p.id === prescriptionId ? updatedRecord : p;
+    });
+    writeLocalMirrorOnly(COLLECTIONS.PRESCRIPTIONS, nextList);
+
+    if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+      window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+    }
+
+    // Écriture Firestore ciblée par merge uniquement sur workflowStatus / remindersLog
+    var db = getDb();
+    if (db && !isDemoSeedId(COLLECTIONS.PRESCRIPTIONS, prescriptionId)) {
+      var targetedCloudPatch = {
+        workflowStatus: nextWf,
+        remindersLog: nextRemindersLog,
+        updated_at: nowIso
+      };
+      if (moduleKey === 'commande' && patch && patch.status) {
+        targetedCloudPatch.order_status = patch.status;
+      }
+      var cleanTargeted = sanitizeForFirestore(targetedCloudPatch);
+      return db
+        .collection(COLLECTIONS.PRESCRIPTIONS)
+        .doc(String(prescriptionId))
+        .set(cleanTargeted, { merge: true })
+        .then(function () {
+          return updatedRecord;
+        })
+        .catch(function () {
+          return updatedRecord;
+        });
+    }
+
+    return Promise.resolve(updatedRecord);
+  }
+
+  function normalizeSkuKey(val) {
+    return String(val || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '');
+  }
+
+  function findLinkedStockProducts(sourceRec, storeId) {
+    var targetStore = storeId || sourceRec.store_id || activeContext.storeId || 'MAG-A';
+    var allProducts = readLocalCollection(COLLECTIONS.PRODUCTS) || [];
+    var storeProducts = allProducts.filter(function (p) {
+      if (!p) return false;
+      var sid = p.store_id || p.storeId || 'MAG-A';
+      return targetStore === 'ALL' || sid === targetStore;
+    });
+
+    var requests = [];
+    var frameOrigin = String(sourceRec.frame_origin || '');
+    var isClientFrame = frameOrigin.toLowerCase().indexOf('fournie par le client') !== -1;
+
+    if (!isClientFrame && (sourceRec.frame_model_ref || sourceRec.frame_brand)) {
+      var wantedSku = normalizeSkuKey(sourceRec.frame_model_ref);
+      var wantedBrand = String(sourceRec.frame_brand || '').trim().toLowerCase();
+      var frameMatch = null;
+      if (wantedSku) {
+        frameMatch = storeProducts.find(function (p) {
+          return normalizeSkuKey(p.sku) === wantedSku;
+        });
+      }
+      if (!frameMatch && wantedBrand) {
+        frameMatch = storeProducts.find(function (p) {
+          var cat = String(p.category || '').toLowerCase();
+          var isFrameCat = cat === 'monture' || cat === 'solaire';
+          return isFrameCat && String(p.brand || '').trim().toLowerCase() === wantedBrand;
+        });
+      }
+      requests.push({
+        kind: 'Monture',
+        sku: sourceRec.frame_model_ref || sourceRec.frame_brand || 'MONTURE',
+        label: [sourceRec.frame_brand, sourceRec.frame_model_ref].filter(Boolean).join(' ') || 'Monture',
+        qtyNeeded: 1,
+        product: frameMatch || null
+      });
+    }
+
+    if (sourceRec.lens_brand || sourceRec.lens_type) {
+      var lensBrand = String(sourceRec.lens_brand || '').trim().toLowerCase();
+      var lensRange = String(sourceRec.lens_range || '').trim().toLowerCase();
+      var lensType = String(sourceRec.lens_type || '').trim().toLowerCase();
+      var lensMatch = storeProducts.find(function (p) {
+        if (String(p.category || '').toLowerCase() !== 'verre') return false;
+        var pBrand = String(p.brand || '').trim().toLowerCase();
+        var pRange = String(p.mount_or_range || '').trim().toLowerCase();
+        var pType = String(p.spec_type || '').trim().toLowerCase();
+        if (lensBrand && pBrand !== lensBrand) return false;
+        if (lensRange && pRange && pRange === lensRange) return true;
+        if (lensType && pType && pType === lensType) return true;
+        return Boolean(lensBrand && pBrand === lensBrand);
+      });
+      requests.push({
+        kind: 'Verre',
+        sku: [sourceRec.lens_brand, sourceRec.lens_range || sourceRec.lens_type].filter(Boolean).join('-') || 'VERRE',
+        label: [sourceRec.lens_brand, sourceRec.lens_range, sourceRec.lens_type].filter(Boolean).join(' · ') || 'Verres',
+        qtyNeeded: 2,
+        product: lensMatch || null
+      });
+    }
+
+    return {
+      allProducts: allProducts,
+      requests: requests
+    };
+  }
+
+  function decrementStockForPrescription(record, triggerStage, storeId) {
+    var stage = triggerStage === 'livraison' ? 'livraison' : 'commande';
+    var rec = record || {};
+    var prsId = rec.prescription_id || (String(rec.id || '').indexOf('prs_') === 0 ? rec.id : '');
+    var lockKey = prsId || rec.id || rec.ref || 'unknown';
+
+    if (inFlightStockOps[lockKey]) {
+      return Promise.resolve({
+        ok: true,
+        alreadyDecremented: true,
+        inProgress: true,
+        decremented: [],
+        alerts: [],
+        summary: 'Confirmation déjà en cours (protection anti-double-clic).'
+      });
+    }
+
+    var allPrescriptions = readLocalCollection(COLLECTIONS.PRESCRIPTIONS) || [];
+    var linkedPrs = prsId
+      ? allPrescriptions.find(function (p) {
+          return p && p.id === prsId;
+        })
+      : null;
+
+    var wf = (linkedPrs && linkedPrs.workflowStatus) || {};
+    var alreadyDone = Boolean(
+      rec.stock_decremented ||
+        (wf.commande && wf.commande.stockDecremented) ||
+        (wf.livraison && wf.livraison.stockDecremented)
+    );
+    if (alreadyDone) {
+      return Promise.resolve({
+        ok: true,
+        alreadyDecremented: true,
+        decremented: [],
+        alerts: [],
+        summary: 'Stock déjà décrémenté pour ce dossier (aucun doublon).'
+      });
+    }
+
+    inFlightStockOps[lockKey] = true;
+    var sourceRec = Object.assign({}, linkedPrs || {}, rec);
+    var targetStore = storeId || sourceRec.store_id || activeContext.storeId || 'MAG-A';
+    var lookup = findLinkedStockProducts(sourceRec, targetStore);
+    var requests = lookup.requests;
+    var allProducts = lookup.allProducts.slice();
+
+    var decremented = [];
+    var alerts = [];
+    var matchedItems = [];
+
+    requests.forEach(function (req) {
+      if (!req.product) {
+        alerts.push({
+          type: 'sku_missing',
+          kind: req.kind,
+          sku: req.sku,
+          label: req.label,
+          requested: req.qtyNeeded,
+          available: 0,
+          remaining: 0,
+          message: req.kind + ' « ' + req.label + ' » absent de Produits et stocks (' + targetStore + ').'
+        });
+      } else {
+        matchedItems.push(req);
+      }
+    });
+
+    function applyLocalDecrement() {
+      var nowIso = new Date().toISOString();
+      var touchedProducts = [];
+
+      matchedItems.forEach(function (req) {
+        var idx = allProducts.findIndex(function (p) {
+          return p && p.id === req.product.id;
+        });
+        if (idx === -1) return;
+        var prod = allProducts[idx];
+        var beforeQty = Math.max(0, Number(prod.stock_qty || 0));
+        var threshold = Number(prod.min_stock_threshold || 3);
+        var nextQty = Math.max(0, beforeQty - req.qtyNeeded);
+        var updatedProd = Object.assign({}, prod, {
+          stock_qty: nextQty,
+          updated_at: nowIso
+        });
+        allProducts[idx] = updatedProd;
+        touchedProducts.push(updatedProd);
+
+        decremented.push({
+          productId: prod.id,
+          sku: prod.sku || req.sku,
+          name: prod.name || req.label,
+          before: beforeQty,
+          decrementedBy: Math.min(beforeQty, req.qtyNeeded),
+          requested: req.qtyNeeded,
+          after: nextQty
+        });
+
+        if (beforeQty < req.qtyNeeded || nextQty === 0) {
+          alerts.push({
+            type: 'out_of_stock',
+            kind: req.kind,
+            sku: prod.sku || req.sku,
+            label: prod.name || req.label,
+            requested: req.qtyNeeded,
+            available: beforeQty,
+            remaining: nextQty,
+            message: 'Rupture de stock sur ' + (prod.name || req.label) + ' (disponible : ' + beforeQty + ', demandé : ' + req.qtyNeeded + ').'
+          });
+        } else if (nextQty <= threshold) {
+          alerts.push({
+            type: 'low_stock',
+            kind: req.kind,
+            sku: prod.sku || req.sku,
+            label: prod.name || req.label,
+            requested: req.qtyNeeded,
+            available: beforeQty,
+            remaining: nextQty,
+            message: 'Stock faible sur ' + (prod.name || req.label) + ' : ' + nextQty + ' unité(s) restante(s) (seuil : ' + threshold + ').'
+          });
+        }
+      });
+
+      if (touchedProducts.length > 0) {
+        writeLocalMirrorOnly(COLLECTIONS.PRODUCTS, allProducts);
+        if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
+          window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
+        }
+      }
+      return touchedProducts;
+    }
+
+    var db = getDb();
+    var txPromise;
+    if (db && matchedItems.length > 0 && typeof db.runTransaction === 'function') {
+      txPromise = db
+        .runTransaction(function (transaction) {
+          var refs = matchedItems.map(function (req) {
+            return {
+              req: req,
+              ref: db.collection(COLLECTIONS.PRODUCTS).doc(String(req.product.id))
+            };
+          });
+          return Promise.all(
+            refs.map(function (entry) {
+              return transaction.get(entry.ref).then(function (snap) {
+                return { entry: entry, snap: snap };
+              });
+            })
+          ).then(function (snaps) {
+            var nowIso = new Date().toISOString();
+            snaps.forEach(function (pair) {
+              var req = pair.entry.req;
+              var ref = pair.entry.ref;
+              var snap = pair.snap;
+              var cloudData = snap && snap.exists ? snap.data() : req.product;
+              var beforeQty = Math.max(0, Number((cloudData && cloudData.stock_qty) || 0));
+              var nextQty = Math.max(0, beforeQty - req.qtyNeeded);
+              var payload = sanitizeForFirestore(
+                Object.assign({}, cloudData || req.product, {
+                  id: req.product.id,
+                  stock_qty: nextQty,
+                  updated_at: nowIso
+                })
+              );
+              transaction.set(ref, payload, { merge: true });
+            });
+          });
+        })
+        .then(function () {
+          applyLocalDecrement();
+          return { atomicTransaction: true };
+        })
+        .catch(function () {
+          applyLocalDecrement();
+          return { atomicTransaction: false };
+        });
+    } else {
+      applyLocalDecrement();
+      txPromise = Promise.resolve({ atomicTransaction: false });
+    }
+
+    return txPromise.then(function (txMeta) {
+      var resultSummary = [];
+      if (decremented.length > 0) {
+        resultSummary.push(
+          'Stock décrémenté : ' +
+            decremented
+              .map(function (d) {
+                return (d.sku || d.name) + ' (' + d.before + ' → ' + d.after + ')';
+              })
+              .join(', ')
+        );
+      }
+      if (alerts.length > 0) {
+        resultSummary.push('Alertes stock (' + alerts.length + ') : ' + alerts.map(function (a) { return a.message; }).join(' | '));
+      }
+      if (resultSummary.length === 0) {
+        resultSummary.push('Aucun article stock magasin à décrémenter pour ce dossier.');
+      }
+
+      var resultObj = {
+        ok: true,
+        alreadyDecremented: false,
+        atomicTransaction: Boolean(txMeta && txMeta.atomicTransaction),
+        stage: stage,
+        decremented: decremented,
+        alerts: alerts,
+        summary: resultSummary.join(' · ')
+      };
+
+      var wfPromise = prsId
+        ? updatePrescriptionWorkflow(prsId, stage, {
+            stockDecremented: true,
+            stockDecrementResult: {
+              stage: stage,
+              decremented: decremented,
+              alerts: alerts,
+              at: new Date().toISOString()
+            }
+          })
+        : Promise.resolve(null);
+
+      return wfPromise.finally(function () {
+        delete inFlightStockOps[lockKey];
+      }).then(function () {
+        return resultObj;
+      });
+    });
+  }
+
   async function fetchDashboardData(tenantId, storeId, periodDays, storesList) {
     return computeDashboardDataFromCache(tenantId, storeId, periodDays, storesList);
   }
@@ -1472,6 +1874,8 @@
     getCollectionClearedAt: getCollectionClearedAt,
     clearStoreCollections: clearStoreCollections,
     clearAllStoreData: clearAllStoreData,
+    updatePrescriptionWorkflow: updatePrescriptionWorkflow,
+    decrementStockForPrescription: decrementStockForPrescription,
     localDb: {
       getAll: readLocalCollection,
       saveAll: function (collectionName, items, options) {

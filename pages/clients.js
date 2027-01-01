@@ -180,7 +180,44 @@
     var allClients = ensureClientsSeeded();
     var allPrescriptions = getPrescriptionsList();
 
-    var storeClients = allClients
+    // Projection automatique depuis Prescriptions : aucun dossier créé via ordonnance ne nécessite de ressaisie
+    var existingById = {};
+    var existingByNameStore = {};
+    allClients.forEach(function (c) {
+      if (!c) return;
+      if (c.id) existingById[c.id] = true;
+      var k = normalizeKey(c.full_name) + '::' + (c.store_id || 'MAG-A');
+      existingByNameStore[k] = true;
+    });
+
+    var projectedFromPrescriptions = [];
+    allPrescriptions.forEach(function (p, idx) {
+      if (!p || !p.client_name) return;
+      var sid = p.store_id || 'MAG-A';
+      var k = normalizeKey(p.client_name) + '::' + sid;
+      if ((p.client_id && existingById[p.client_id]) || existingByNameStore[k]) {
+        return;
+      }
+      existingByNameStore[k] = true;
+      projectedFromPrescriptions.push({
+        id: p.client_id || 'cli_prs_' + String(p.id || idx).replace(/^prs_/, ''),
+        tenant_id: p.tenant_id || 'demo-tenant',
+        store_id: sid,
+        code: 'PRS-' + String(p.id || idx).slice(-4).toUpperCase(),
+        full_name: p.client_name,
+        phone: p.phone || '',
+        email: p.email || '',
+        address: p.address || '',
+        insurance: p.insurance || 'Aucune',
+        last_visit: p.visit_date || p.prescription_date || '',
+        balance_due_mad: Number(p.balance_due || 0),
+        source: 'prescriptions'
+      });
+    });
+
+    var combinedClients = projectedFromPrescriptions.concat(allClients);
+
+    var storeClients = combinedClients
       .filter(function (c) {
         return state.storeId === 'ALL' || c.store_id === state.storeId;
       })

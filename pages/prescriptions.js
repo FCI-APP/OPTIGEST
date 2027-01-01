@@ -695,7 +695,18 @@
     return y + '-' + m + '-' + day;
   }
 
+  function addDaysYmd(days) {
+    var d = new Date();
+    d.setDate(d.getDate() + (Number(days) || 0));
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
   function createEmptyForm(withDefaultVisitDate) {
+    var defaultToday = withDefaultVisitDate ? todayYmd() : '';
+    var defaultDelivery = withDefaultVisitDate ? addDaysYmd(5) : '';
     return {
       // 1. Informations générales du client
       last_name: '',
@@ -705,7 +716,7 @@
       email: '',
       insurance: 'Aucune',
       insurance_other: '',
-      visit_date: withDefaultVisitDate ? todayYmd() : '',
+      visit_date: defaultToday,
 
       // 2. Antécédents et profil visuel
       old_equipment: '',
@@ -760,7 +771,7 @@
       frame_bridge: '',
       frame_temple: '',
 
-      // 7. Suivi commercial et atelier
+      // 7. Suivi commercial, atelier et dates prévues (obligatoires)
       price_frame: '',
       price_lens_od: '',
       price_lens_og: '',
@@ -768,8 +779,11 @@
       discount_type: 'MAD',
       insurance_coverage: '',
       advance_paid: '',
-      order_date: '',
-      estimated_delivery_date: '',
+      datePrevueCommande: defaultToday,
+      datePrevueLivraison: defaultDelivery,
+      datePrevuePaiement: defaultDelivery,
+      order_date: defaultToday,
+      estimated_delivery_date: defaultDelivery,
       order_status: 'En attente',
       signature_data: '',
       signature_agreed: false
@@ -995,9 +1009,29 @@
       discount_type: p.discount_type || 'MAD',
       insurance_coverage: cleanNumStr(p.insurance_coverage),
       advance_paid: cleanNumStr(p.advance_paid),
-      order_date: p.order_date || '',
-      estimated_delivery_date: p.estimated_delivery_date || '',
-      order_status: p.order_status || 'En attente',
+      datePrevueCommande:
+        p.datePrevueCommande ||
+        (p.workflowStatus && p.workflowStatus.commande && p.workflowStatus.commande.datePrevue) ||
+        p.order_date ||
+        p.visit_date ||
+        '',
+      datePrevueLivraison:
+        p.datePrevueLivraison ||
+        (p.workflowStatus && p.workflowStatus.livraison && p.workflowStatus.livraison.datePrevue) ||
+        p.estimated_delivery_date ||
+        '',
+      datePrevuePaiement:
+        p.datePrevuePaiement ||
+        (p.workflowStatus && p.workflowStatus.paiement && p.workflowStatus.paiement.datePrevue) ||
+        p.estimated_delivery_date ||
+        p.visit_date ||
+        '',
+      order_date: p.datePrevueCommande || p.order_date || '',
+      estimated_delivery_date: p.datePrevueLivraison || p.estimated_delivery_date || '',
+      order_status:
+        (p.workflowStatus && p.workflowStatus.commande && p.workflowStatus.commande.status) ||
+        p.order_status ||
+        'En attente',
       signature_data: p.signature_data || '',
       signature_agreed: Boolean(p.signature_agreed)
     });
@@ -1578,13 +1612,16 @@
       escapeHtml(formatMoney(fin.balanceDue)) +
       '"></div>' +
       '</div>' +
-      '<div class="prs-grid prs-grid--3">' +
-      '<div class="prs-field"><label for="prs-order-date">Date de commande</label><input type="date" id="prs-order-date" data-prs-field="order_date" value="' +
-      escapeHtml(f.order_date) +
-      '"></div>' +
-      '<div class="prs-field"><label for="prs-delivery-date">Date de livraison estimée</label><input type="date" id="prs-delivery-date" data-prs-field="estimated_delivery_date" value="' +
-      escapeHtml(f.estimated_delivery_date) +
-      '"></div>' +
+      '<div class="prs-grid prs-grid--4">' +
+      '<div class="prs-field"><label for="prs-date-prevue-commande">Date prévue de commande *</label><input type="date" id="prs-date-prevue-commande" data-prs-field="datePrevueCommande" value="' +
+      escapeHtml(f.datePrevueCommande || f.order_date || '') +
+      '" required></div>' +
+      '<div class="prs-field"><label for="prs-date-prevue-livraison">Date prévue de livraison *</label><input type="date" id="prs-date-prevue-livraison" data-prs-field="datePrevueLivraison" value="' +
+      escapeHtml(f.datePrevueLivraison || f.estimated_delivery_date || '') +
+      '" required></div>' +
+      '<div class="prs-field"><label for="prs-date-prevue-paiement">Date prévue de paiement *</label><input type="date" id="prs-date-prevue-paiement" data-prs-field="datePrevuePaiement" value="' +
+      escapeHtml(f.datePrevuePaiement || f.estimated_delivery_date || '') +
+      '" required></div>' +
       '<div class="prs-field"><label for="prs-order-status">Statut de la commande</label><select id="prs-order-status" data-prs-field="order_status">' +
       buildOptionsHtml(ORDER_STATUS_OPTIONS, f.order_status, null) +
       '</select></div>' +
@@ -1806,19 +1843,102 @@
         client_remaining: fin.clientRemaining,
         advance_paid: toNum(f.advance_paid),
         balance_due: fin.balanceDue,
-        order_date: f.order_date,
-        estimated_delivery_date: f.estimated_delivery_date,
+        datePrevueCommande: f.datePrevueCommande || f.order_date || visitDate,
+        datePrevueLivraison: f.datePrevueLivraison || f.estimated_delivery_date || '',
+        datePrevuePaiement: f.datePrevuePaiement || f.datePrevueLivraison || f.estimated_delivery_date || visitDate,
+        order_date: f.datePrevueCommande || f.order_date || visitDate,
+        estimated_delivery_date: f.datePrevueLivraison || f.estimated_delivery_date || '',
         order_status: f.order_status || 'En attente',
+        workflowStatus: (function () {
+          var prevWf = (existingRecord && existingRecord.workflowStatus) || {};
+          var prevCmd = prevWf.commande || {};
+          var prevLiv = prevWf.livraison || {};
+          var prevPay = prevWf.paiement || {};
+          var dCmd = f.datePrevueCommande || f.order_date || visitDate;
+          var dLiv = f.datePrevueLivraison || f.estimated_delivery_date || '';
+          var dPay = f.datePrevuePaiement || dLiv || visitDate;
+          var nowTs = new Date().toISOString();
+          var cmdStatus = prevCmd.confirmedAvailableAt
+            ? prevCmd.status || 'Disponible'
+            : f.order_status || 'En attente';
+          var livStatus = prevLiv.confirmedDeliveredAt
+            ? 'Livrée'
+            : cmdStatus === 'Livrée'
+            ? 'Livrée'
+            : cmdStatus === 'Disponible' || cmdStatus === 'Prête en magasin'
+            ? 'Prête'
+            : prevLiv.status || 'Planifiée';
+          var payStatus =
+            fin.balanceDue <= 0
+              ? 'Encaissé'
+              : dPay && dPay < todayYmd()
+              ? 'En retard'
+              : 'Échéance due';
+          return {
+            commande: Object.assign({}, prevCmd, {
+              status: cmdStatus,
+              datePrevue: dCmd,
+              confirmedAvailableAt: prevCmd.confirmedAvailableAt || null,
+              stockDecremented: Boolean(prevCmd.stockDecremented),
+              stockDecrementResult: prevCmd.stockDecrementResult || null,
+              updatedAt: nowTs
+            }),
+            livraison: Object.assign({}, prevLiv, {
+              status: livStatus,
+              datePrevue: dLiv,
+              qualityChecked: Boolean(prevLiv.qualityChecked || livStatus === 'Prête' || livStatus === 'Livrée'),
+              confirmedDeliveredAt: prevLiv.confirmedDeliveredAt || null,
+              stockDecremented: Boolean(prevLiv.stockDecremented),
+              stockDecrementResult: prevLiv.stockDecrementResult || null,
+              updatedAt: nowTs
+            }),
+            paiement: Object.assign({}, prevPay, {
+              status: payStatus,
+              datePrevue: dPay,
+              totalTtc: fin.totalTtc,
+              paidMad: toNum(f.advance_paid),
+              dueMad: fin.balanceDue,
+              lastPaymentAt: prevPay.lastPaymentAt || (toNum(f.advance_paid) > 0 ? visitDate : null),
+              updatedAt: nowTs
+            })
+          };
+        })(),
+        remindersLog: Array.isArray(existingRecord && existingRecord.remindersLog)
+          ? existingRecord.remindersLog.slice()
+          : [],
         signature_data: f.signature_data || '',
         signature_agreed: Boolean(f.signature_agreed),
         updated_at: new Date().toISOString()
       });
     }
 
-    function autoFeedAllSheetsFromPrescription(payload) {
+    function validateRequiredPrescriptionFields(formObj) {
+      var ln = String(formObj.last_name || '').trim();
+      var fn = String(formObj.first_name || '').trim();
+      if (!ln || !fn) {
+        return 'Veuillez saisir obligatoirement le Nom et le Prénom du client.';
+      }
+      var dCmd = String(formObj.datePrevueCommande || formObj.order_date || '').trim();
+      var dLiv = String(formObj.datePrevueLivraison || formObj.estimated_delivery_date || '').trim();
+      var dPay = String(formObj.datePrevuePaiement || '').trim();
+      if (!dCmd) {
+        return 'La « Date prévue de commande » est obligatoire pour calculer les délais et rappels.';
+      }
+      if (!dLiv) {
+        return 'La « Date prévue de livraison » est obligatoire pour calculer les délais et rappels.';
+      }
+      if (!dPay) {
+        return 'La « Date prévue de paiement » est obligatoire pour suivre les échéances et rappels.';
+      }
+      return '';
+    }
+
+    function autoFeedAllSheetsFromPrescription(payload, isUpdate) {
       var data = window.OPTIGEST_DATA || {};
-      var orderRef = 'CMD-' + payload.visit_date.slice(0, 4) + '-' + String(Date.now()).slice(-4);
-      var invoiceRef = 'FAC-' + payload.visit_date.slice(0, 4) + '-' + String(Date.now()).slice(-4);
+      var yearTag = (payload.visit_date || todayYmd()).slice(0, 4);
+      var suffix = String(payload.id || Date.now()).slice(-4).toUpperCase();
+      var defaultOrderRef = 'CMD-' + yearTag + '-' + suffix;
+      var defaultInvoiceRef = 'FAC-' + yearTag + '-' + suffix;
       var framePart = [payload.frame_brand, payload.frame_material, payload.frame_mount_type].filter(Boolean).join(' · ');
       var lensPart = [payload.lens_type, payload.lens_material, payload.lens_brand, payload.lens_range].filter(Boolean).join(' · ');
       var equipSummary =
@@ -1829,11 +1949,24 @@
       var totalTtc = Number(payload.total_ttc || 0);
       var advancePaid = Number(payload.advance_paid || 0);
       var balanceDue = Number(payload.balance_due != null ? payload.balance_due : Math.max(0, totalTtc - advancePaid));
+      var wf = payload.workflowStatus || {};
+      var cmdWf = wf.commande || {};
+      var livWf = wf.livraison || {};
+      var payWf = wf.paiement || {};
 
-      // 1. Commandes (ORDERS)
+      var dCmd = payload.datePrevueCommande || payload.order_date || payload.visit_date || todayYmd();
+      var dLiv = payload.datePrevueLivraison || payload.estimated_delivery_date || dCmd;
+      var dPay = payload.datePrevuePaiement || dLiv;
+
+      // 1. Commandes (ORDERS) — import / mise à jour ciblée depuis Prescriptions
       var existingOrders = fb.localDb.seedIfEmpty(fb.COLLECTIONS.ORDERS, data.ORDERS || []);
-      var newOrder = {
-        id: 'ord_' + Date.now().toString(36),
+      var linkedOrder = existingOrders.find(function (o) {
+        return o && o.prescription_id === payload.id;
+      });
+      var orderRef = (linkedOrder && linkedOrder.ref) || defaultOrderRef;
+      var effectiveOrderStatus = (cmdWf && cmdWf.status) || payload.order_status || 'En attente';
+      var orderRecord = Object.assign({}, linkedOrder || {}, {
+        id: (linkedOrder && linkedOrder.id) || 'ord_' + payload.id.replace(/^prs_/, ''),
         prescription_id: payload.id,
         tenant_id: payload.tenant_id,
         store_id: payload.store_id,
@@ -1841,12 +1974,19 @@
         ref: orderRef,
         client_id: payload.client_id,
         client: payload.client_name,
+        phone: payload.phone || '',
         visit_date: payload.visit_date,
-        date: formatDateFr(payload.order_date || payload.visit_date),
+        date: formatDateFr(dCmd),
+        order_date: dCmd,
+        datePrevueCommande: dCmd,
+        datePrevueLivraison: dLiv,
+        datePrevuePaiement: dPay,
         equipment: equipSummary,
         frame_brand: payload.frame_brand || '',
+        frame_model_ref: payload.frame_model_ref || '',
         frame_material: payload.frame_material || '',
         frame_mount_type: payload.frame_mount_type || '',
+        frame_origin: payload.frame_origin || '',
         lens_type: payload.lens_type || '',
         lens_material: payload.lens_material || '',
         lens_brand: payload.lens_brand || '',
@@ -1854,15 +1994,28 @@
         totalMad: totalTtc,
         paidMad: advancePaid,
         dueMad: balanceDue,
-        dueState: balanceDue <= 0 ? 'zero' : 'pending',
-        status: payload.order_status || 'En attente'
-      };
-      fb.localDb.saveAll(fb.COLLECTIONS.ORDERS, [newOrder].concat(existingOrders));
+        dueState: balanceDue <= 0 ? 'zero' : dPay < todayYmd() ? 'blocked' : 'pending',
+        status: effectiveOrderStatus,
+        confirmed_available_at: cmdWf.confirmedAvailableAt || (linkedOrder && linkedOrder.confirmed_available_at) || null,
+        stock_decremented: Boolean(cmdWf.stockDecremented || (linkedOrder && linkedOrder.stock_decremented))
+      });
+      var nextOrders = linkedOrder
+        ? existingOrders.map(function (o) {
+            return o && o.id === linkedOrder.id ? orderRecord : o;
+          })
+        : [orderRecord].concat(existingOrders);
+      fb.localDb.saveAll(fb.COLLECTIONS.ORDERS, nextOrders);
 
-      // 2. Paiements et factures (PAYMENTS)
+      // 2. Paiements et factures (PAYMENTS) — consolidé avec datePrevuePaiement
       var existingPayments = fb.localDb.seedIfEmpty(fb.COLLECTIONS.PAYMENTS, data.PAYMENTS || []);
-      var newPayment = {
-        id: 'pay_' + Date.now().toString(36),
+      var linkedPayment = existingPayments.find(function (p) {
+        return p && p.prescription_id === payload.id;
+      });
+      var invoiceRef = (linkedPayment && linkedPayment.invoice_ref) || defaultInvoiceRef;
+      var payStatus =
+        balanceDue <= 0 ? 'Encaissé' : dPay < todayYmd() ? 'En retard' : 'Échéance due';
+      var paymentRecord = Object.assign({}, linkedPayment || {}, {
+        id: (linkedPayment && linkedPayment.id) || 'pay_' + payload.id.replace(/^prs_/, ''),
         prescription_id: payload.id,
         tenant_id: payload.tenant_id,
         store_id: payload.store_id,
@@ -1871,143 +2024,247 @@
         client_id: payload.client_id,
         client_name: payload.client_name,
         visit_date: payload.visit_date,
+        datePrevuePaiement: dPay,
+        due_date: dPay,
         amount_mad: advancePaid > 0 ? advancePaid : totalTtc,
         total_ttc: totalTtc,
+        paid_mad: advancePaid,
         due_mad: balanceDue,
-        payment_method: 'Espèces',
-        paid_at: payload.visit_date,
-        status: balanceDue <= 0 ? 'Encaissé' : 'Échéance due'
-      };
-      fb.localDb.saveAll(fb.COLLECTIONS.PAYMENTS, [newPayment].concat(existingPayments));
+        payment_method: (linkedPayment && linkedPayment.payment_method) || 'Espèces',
+        paid_at: (payWf && payWf.lastPaymentAt) || payload.visit_date,
+        status: payStatus
+      });
+      var nextPayments = linkedPayment
+        ? existingPayments.map(function (p) {
+            return p && p.id === linkedPayment.id ? paymentRecord : p;
+          })
+        : [paymentRecord].concat(existingPayments);
+      fb.localDb.saveAll(fb.COLLECTIONS.PAYMENTS, nextPayments);
 
-      // 3. Livraisons (DELIVERIES)
+      // 3. Livraisons (DELIVERIES) — délais basés sur datePrevueLivraison
       var existingDeliveries = fb.localDb.seedIfEmpty(fb.COLLECTIONS.DELIVERIES, data.DELIVERIES || []);
+      var linkedDelivery = existingDeliveries.find(function (d) {
+        return d && d.prescription_id === payload.id;
+      });
       var deliveryStatus =
-        payload.order_status === 'Livrée'
+        (livWf && livWf.status) ||
+        (effectiveOrderStatus === 'Livrée'
           ? 'Livrée'
-          : payload.order_status === 'Prête en magasin'
+          : effectiveOrderStatus === 'Disponible' || effectiveOrderStatus === 'Prête en magasin'
           ? 'Prête'
-          : 'Planifiée';
-      var newDelivery = {
-        id: 'del_' + Date.now().toString(36),
+          : 'Planifiée');
+      var deliveryRecord = Object.assign({}, linkedDelivery || {}, {
+        id: (linkedDelivery && linkedDelivery.id) || 'del_' + payload.id.replace(/^prs_/, ''),
         prescription_id: payload.id,
         tenant_id: payload.tenant_id,
         store_id: payload.store_id,
         order_ref: orderRef,
         client_id: payload.client_id,
         client_name: payload.client_name,
+        phone: payload.phone || '',
         visit_date: payload.visit_date,
-        scheduled_date: payload.estimated_delivery_date || payload.visit_date,
+        datePrevueLivraison: dLiv,
+        scheduled_date: dLiv,
         equipment_summary: equipSummary,
+        frame_brand: payload.frame_brand || '',
+        frame_model_ref: payload.frame_model_ref || '',
+        frame_origin: payload.frame_origin || '',
+        lens_brand: payload.lens_brand || '',
+        lens_range: payload.lens_range || '',
+        lens_type: payload.lens_type || '',
         due_mad: balanceDue,
-        quality_checked: payload.order_status === 'Prête en magasin' || payload.order_status === 'Livrée',
+        quality_checked: Boolean(
+          (livWf && livWf.qualityChecked) ||
+            (linkedDelivery && linkedDelivery.quality_checked) ||
+            deliveryStatus === 'Prête' ||
+            deliveryStatus === 'Livrée'
+        ),
+        confirmed_delivered_at:
+          (livWf && livWf.confirmedDeliveredAt) || (linkedDelivery && linkedDelivery.confirmed_delivered_at) || null,
+        stock_decremented: Boolean(
+          (livWf && livWf.stockDecremented) ||
+            (cmdWf && cmdWf.stockDecremented) ||
+            (linkedDelivery && linkedDelivery.stock_decremented)
+        ),
         status: deliveryStatus
-      };
-      fb.localDb.saveAll(fb.COLLECTIONS.DELIVERIES, [newDelivery].concat(existingDeliveries));
+      });
+      var nextDeliveries = linkedDelivery
+        ? existingDeliveries.map(function (d) {
+            return d && d.id === linkedDelivery.id ? deliveryRecord : d;
+          })
+        : [deliveryRecord].concat(existingDeliveries);
+      fb.localDb.saveAll(fb.COLLECTIONS.DELIVERIES, nextDeliveries);
 
-      // 4. Comptabilité & Trésorerie (client_ledger)
+      // 4. Comptabilité & Trésorerie (client_ledger) — incluant datePrevuePaiement
       var existingLedger = fb.localDb.seedIfEmpty('client_ledger', data.CLIENT_LEDGER || []);
-      var newLedger = {
-        id: 'clg_' + Date.now().toString(36),
+      var linkedLedger = existingLedger.find(function (l) {
+        return l && l.prescription_id === payload.id;
+      });
+      var ledgerRecord = Object.assign({}, linkedLedger || {}, {
+        id: (linkedLedger && linkedLedger.id) || 'clg_' + payload.id.replace(/^prs_/, ''),
         prescription_id: payload.id,
         tenant_id: payload.tenant_id,
         store_id: payload.store_id,
         date: payload.visit_date,
         visit_date: payload.visit_date,
+        datePrevuePaiement: dPay,
         ref: invoiceRef,
         client_name: payload.client_name,
         total_mad: totalTtc,
         received_mad: advancePaid,
-        payment_method: 'Espèces'
-      };
-      fb.localDb.saveAll('client_ledger', [newLedger].concat(existingLedger));
-
-      // 5. Produits et stock (PRODUCTS demandés par le client)
-      var existingProducts = fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRODUCTS, data.PRODUCTS || []);
-      var newProducts = [];
-      if (payload.frame_brand || Number(payload.price_frame || 0) > 0) {
-        newProducts.push({
-          id: 'prd_f_' + Date.now().toString(36),
-          prescription_id: payload.id,
-          tenant_id: payload.tenant_id,
-          store_id: payload.store_id,
-          client_id: payload.client_id,
-          client_name: payload.client_name,
-          visit_date: payload.visit_date,
-          sku: (payload.frame_model_ref || 'MNT-' + String(Date.now()).slice(-4)).toUpperCase(),
-          category: 'Monture',
-          brand: payload.frame_brand || 'Autre',
-          spec_type: payload.frame_category || '',
-          material: payload.frame_material || '',
-          mount_or_range: payload.frame_mount_type || '',
-          name: [payload.frame_brand, payload.frame_model_ref, payload.frame_color_code].filter(Boolean).join(' ') || 'Monture demandée',
-          unit_price_mad: Number(payload.price_frame || 0),
-          stock_qty: 1,
-          min_stock_threshold: 1,
-          is_active: true
-        });
-      }
-      if (payload.lens_brand || payload.lens_type || Number(payload.price_lens_od || 0) + Number(payload.price_lens_og || 0) > 0) {
-        newProducts.push({
-          id: 'prd_l_' + Date.now().toString(36) + '1',
-          prescription_id: payload.id,
-          tenant_id: payload.tenant_id,
-          store_id: payload.store_id,
-          client_id: payload.client_id,
-          client_name: payload.client_name,
-          visit_date: payload.visit_date,
-          sku: 'VER-' + String(Date.now()).slice(-4),
-          category: 'Verre',
-          brand: payload.lens_brand || 'Autre',
-          spec_type: payload.lens_type || '',
-          material: payload.lens_material || '',
-          mount_or_range: payload.lens_range || '',
-          name: [payload.lens_type, payload.lens_material, payload.lens_brand, payload.lens_range].filter(Boolean).join(' · ') || 'Verres demandés',
-          unit_price_mad: Number(payload.price_lens_od || 0) + Number(payload.price_lens_og || 0),
-          stock_qty: 2,
-          min_stock_threshold: 2,
-          is_active: true
-        });
-      }
-      if (newProducts.length > 0) {
-        fb.localDb.saveAll(fb.COLLECTIONS.PRODUCTS, newProducts.concat(existingProducts));
-      }
-
-      // 6. Rappels WhatsApp & SMS (REMINDERS)
-      var existingReminders = fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
-      var remType =
-        payload.order_status === 'Prête en magasin'
-          ? 'Commande prête'
-          : balanceDue > 0
-          ? 'Échéance / Solde dû'
-          : 'Rendez-vous ajustage';
-      var remStatus = payload.order_status === 'Prête en magasin' ? 'À envoyer' : 'Planifié';
-      var remMsg =
-        remType === 'Commande prête'
-          ? 'Bonjour ' + payload.client_name + ', votre équipement optique (' + orderRef + ') est prêt en magasin.'
-          : remType === 'Échéance / Solde dû'
-          ? 'Bonjour ' + payload.client_name + ', rappel concernant votre dossier ' + orderRef + ' (reste à régler : ' + Math.round(balanceDue) + ' MAD).'
-          : 'Bonjour ' + payload.client_name + ', suivi de votre dossier ' + orderRef + ' : contrôle et ajustage en magasin.';
-      var newReminder = {
-        id: 'rem_' + Date.now().toString(36),
-        prescription_id: payload.id,
-        tenant_id: payload.tenant_id,
-        store_id: payload.store_id,
-        order_ref: orderRef,
-        client_id: payload.client_id,
-        client_name: payload.client_name,
-        first_name: payload.first_name || '',
-        last_name: payload.last_name || '',
-        phone: payload.phone || '',
-        visit_date: payload.visit_date,
-        channel: 'WhatsApp',
-        reminder_type: remType,
-        scheduled_date: payload.estimated_delivery_date || payload.visit_date,
         due_mad: balanceDue,
-        status: remStatus,
-        message: remMsg
-      };
-      fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, [newReminder].concat(existingReminders));
+        payment_method: (linkedLedger && linkedLedger.payment_method) || 'Espèces'
+      });
+      var nextLedger = linkedLedger
+        ? existingLedger.map(function (l) {
+            return l && l.id === linkedLedger.id ? ledgerRecord : l;
+          })
+        : [ledgerRecord].concat(existingLedger);
+      fb.localDb.saveAll('client_ledger', nextLedger);
+
+      // NOTE ARCHITECTURE : Produits et stocks (#inventory) est saisi manuellement
+      // par l'opticien pour l'inventaire réel (montures, verres, solaires, lentilles, accessoires).
+      // Aucun produit n'est auto-injecté ici ; la décrémentation atomique se fait
+      // lors de la confirmation de disponibilité (Commandes) ou de livraison (Livraisons).
+
+      // 5. Rappels WhatsApp & SMS (REMINDERS) — calculés à partir des 3 dates prévues
+      var existingReminders = fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
+      var today = todayYmd();
+      var plannedEntries = [
+        {
+          slot: 'commande',
+          id: 'rem_cmd_' + payload.id.replace(/^prs_/, ''),
+          reminder_type: 'Commande prête',
+          scheduled_date: dCmd,
+          due_mad: balanceDue,
+          status:
+            effectiveOrderStatus === 'Livrée'
+              ? 'Envoyé'
+              : effectiveOrderStatus === 'Disponible' || effectiveOrderStatus === 'Prête en magasin' || dCmd <= today
+              ? 'À envoyer'
+              : 'Planifié',
+          message:
+            'Bonjour ' +
+            payload.client_name +
+            ', suivi de votre commande optique (' +
+            orderRef +
+            ', date prévue : ' +
+            formatDateFr(dCmd) +
+            ').'
+        },
+        {
+          slot: 'livraison',
+          id: 'rem_liv_' + payload.id.replace(/^prs_/, ''),
+          reminder_type: 'Livraison prévue',
+          scheduled_date: dLiv,
+          due_mad: balanceDue,
+          status:
+            deliveryStatus === 'Livrée'
+              ? 'Envoyé'
+              : deliveryStatus === 'Prête' || dLiv <= today
+              ? 'À envoyer'
+              : 'Planifié',
+          message:
+            'Bonjour ' +
+            payload.client_name +
+            ', votre équipement optique (' +
+            orderRef +
+            ') est prévu pour retrait le ' +
+            formatDateFr(dLiv) +
+            '.'
+        }
+      ];
+      if (balanceDue > 0) {
+        plannedEntries.push({
+          slot: 'paiement',
+          id: 'rem_pay_' + payload.id.replace(/^prs_/, ''),
+          reminder_type: 'Échéance / Solde dû',
+          scheduled_date: dPay,
+          due_mad: balanceDue,
+          status: dPay <= today ? 'À envoyer' : 'Planifié',
+          message:
+            'Bonjour ' +
+            payload.client_name +
+            ', rappel d’échéance (' +
+            formatDateFr(dPay) +
+            ') pour votre dossier ' +
+            orderRef +
+            ' (reste à régler : ' +
+            Math.round(balanceDue) +
+            ' MAD).'
+        });
+      }
+
+      var updatedReminders = existingReminders.slice();
+      plannedEntries.forEach(function (entry) {
+        var idx = updatedReminders.findIndex(function (r) {
+          return r && (r.id === entry.id || (r.prescription_id === payload.id && r.reminder_slot === entry.slot));
+        });
+        if (idx !== -1) {
+          var prev = updatedReminders[idx];
+          updatedReminders[idx] = Object.assign({}, prev, {
+            client_id: payload.client_id,
+            client_name: payload.client_name,
+            first_name: payload.first_name || '',
+            last_name: payload.last_name || '',
+            phone: payload.phone || '',
+            order_ref: orderRef,
+            scheduled_date: entry.scheduled_date,
+            due_mad: entry.due_mad,
+            status: prev.status === 'Envoyé' ? 'Envoyé' : entry.status,
+            message: prev.status === 'Envoyé' ? prev.message : entry.message
+          });
+        } else {
+          updatedReminders.unshift({
+            id: entry.id,
+            prescription_id: payload.id,
+            reminder_slot: entry.slot,
+            tenant_id: payload.tenant_id,
+            store_id: payload.store_id,
+            order_ref: orderRef,
+            client_id: payload.client_id,
+            client_name: payload.client_name,
+            first_name: payload.first_name || '',
+            last_name: payload.last_name || '',
+            phone: payload.phone || '',
+            visit_date: payload.visit_date,
+            channel: 'WhatsApp',
+            reminder_type: entry.reminder_type,
+            scheduled_date: entry.scheduled_date,
+            due_mad: entry.due_mad,
+            status: entry.status,
+            message: entry.message
+          });
+        }
+      });
+
+      if (balanceDue <= 0) {
+        updatedReminders = updatedReminders.filter(function (r) {
+          return !(r && r.prescription_id === payload.id && r.reminder_slot === 'paiement' && r.status !== 'Envoyé');
+        });
+      }
+
+      fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, updatedReminders);
+    }
+
+    function removeLinkedProjectionsForPrescription(prescriptionId) {
+      if (!prescriptionId || !fb || !fb.localDb) return;
+      var cols = [
+        fb.COLLECTIONS.ORDERS,
+        fb.COLLECTIONS.PAYMENTS,
+        fb.COLLECTIONS.DELIVERIES,
+        fb.COLLECTIONS.REMINDERS,
+        'client_ledger'
+      ];
+      cols.forEach(function (col) {
+        var list = fb.localDb.getAll(col) || [];
+        var filtered = list.filter(function (item) {
+          return !(item && item.prescription_id === prescriptionId);
+        });
+        if (filtered.length !== list.length) {
+          fb.localDb.saveAll(col, filtered);
+        }
+      });
     }
 
     // ZONE 1 : EXEMPLES DÉMO (1 À 5)
@@ -2026,10 +2283,9 @@
     var archiveBtn = document.getElementById('prs-btn-archive');
     if (archiveBtn) {
       archiveBtn.addEventListener('click', function () {
-        var ln = String(localState.form.last_name || '').trim();
-        var fn = String(localState.form.first_name || '').trim();
-        if (!ln || !fn) {
-          setFeedback('error', 'Veuillez saisir obligatoirement le Nom et le Prénom du client avant d’archiver.');
+        var validationError = validateRequiredPrescriptionFields(localState.form);
+        if (validationError) {
+          setFeedback('error', validationError);
           renderPrescriptionsPage(container, state, handlers);
           return;
         }
@@ -2047,7 +2303,7 @@
 
         var all = ensurePrescriptionsSeeded();
         fb.localDb.saveAll(fb.COLLECTIONS.PRESCRIPTIONS, [payload].concat(all));
-        autoFeedAllSheetsFromPrescription(payload);
+        autoFeedAllSheetsFromPrescription(payload, false);
         syncFirestoreRecord('create', fb.COLLECTIONS.PRESCRIPTIONS, newId, payload);
 
         localState.loadedId = null;
@@ -2056,7 +2312,12 @@
         localState.selectedPrescriptionId = '';
         localState.form = createEmptyForm(false);
         clearDraftFromStorage();
-        setFeedback('success', 'Prescription de « ' + payload.client_name + ' » archivée et synchronisée avec toutes les feuilles. La feuille a été vidée.');
+        setFeedback(
+          'success',
+          'Prescription de « ' +
+            payload.client_name +
+            ' » archivée (dates prévues enregistrées) et synchronisée avec Clients, Commandes, Livraisons, Paiements, Comptabilité, BDD, TDB et Rappels.'
+        );
         renderPrescriptionsPage(container, state, handlers);
       });
     }
@@ -2110,10 +2371,9 @@
           renderPrescriptionsPage(container, state, handlers);
           return;
         }
-        var ln = String(localState.form.last_name || '').trim();
-        var fn = String(localState.form.first_name || '').trim();
-        if (!ln || !fn) {
-          setFeedback('error', 'Le Nom et le Prénom du client sont obligatoires pour modifier la fiche.');
+        var validationError = validateRequiredPrescriptionFields(localState.form);
+        if (validationError) {
+          setFeedback('error', validationError);
           renderPrescriptionsPage(container, state, handlers);
           return;
         }
@@ -2131,9 +2391,15 @@
         var clientId = upsertClientFromForm(localState.form, existing.store_id || targetStoreId, existing.tenant_id || tenantId);
         var updatedPayload = buildRecordPayload(existing, clientId);
         fb.localDb.update(fb.COLLECTIONS.PRESCRIPTIONS, existing.id, updatedPayload);
+        autoFeedAllSheetsFromPrescription(updatedPayload, true);
         syncFirestoreRecord('update', fb.COLLECTIONS.PRESCRIPTIONS, existing.id, updatedPayload);
 
-        setFeedback('success', 'Fiche de « ' + updatedPayload.client_name + ' » mise à jour dans la base de données.');
+        setFeedback(
+          'success',
+          'Fiche de « ' +
+            updatedPayload.client_name +
+            ' » mise à jour et synchronisée avec toutes les feuilles (statuts workflow préservés).'
+        );
         renderPrescriptionsPage(container, state, handlers);
       });
     }
@@ -2175,6 +2441,7 @@
         var targetId = localState.selectedPrescriptionId || localState.loadedId;
         if (targetId) {
           fb.localDb.remove(fb.COLLECTIONS.PRESCRIPTIONS, targetId);
+          removeLinkedProjectionsForPrescription(targetId);
           syncFirestoreRecord('delete', fb.COLLECTIONS.PRESCRIPTIONS, targetId);
         }
         localState.confirmDeleteOpen = false;
@@ -2182,7 +2449,7 @@
         localState.selectedPrescriptionId = '';
         localState.form = createEmptyForm(false);
         clearDraftFromStorage();
-        setFeedback('success', 'La fiche de prescription a été supprimée de la base de données et la feuille a été vidée.');
+        setFeedback('success', 'La fiche de prescription et ses projections opérationnelles ont été supprimées (les archives historiques restent conservées).');
         renderPrescriptionsPage(container, state, handlers);
       });
     }
@@ -2376,21 +2643,20 @@
 
     var profile = DEMO_PRESCRIPTION_PROFILES[idx];
     var today = todayYmd();
-    var delivery = new Date();
-    delivery.setDate(delivery.getDate() + (profile.deliveryDays || 5));
-    var deliveryYmd =
-      delivery.getFullYear() +
-      '-' +
-      String(delivery.getMonth() + 1).padStart(2, '0') +
-      '-' +
-      String(delivery.getDate()).padStart(2, '0');
+    var deliveryDays = profile.deliveryDays || 5;
+    var cmdYmd = addDaysYmd(Math.max(1, Math.floor(deliveryDays / 2)));
+    var deliveryYmd = addDaysYmd(deliveryDays);
+    var paymentYmd = addDaysYmd(deliveryDays + 2);
 
     var clonedData = Object.assign({}, profile.data, {
       activities: Array.isArray(profile.data.activities) ? profile.data.activities.slice() : [],
       lens_treatments: Array.isArray(profile.data.lens_treatments) ? profile.data.lens_treatments.slice() : [],
       visit_date: today,
       prescription_date: today,
-      order_date: today,
+      datePrevueCommande: cmdYmd,
+      datePrevueLivraison: deliveryYmd,
+      datePrevuePaiement: paymentYmd,
+      order_date: cmdYmd,
       estimated_delivery_date: deliveryYmd
     });
 

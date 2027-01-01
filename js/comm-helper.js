@@ -201,6 +201,28 @@
     var firstName = opts.firstName || (parts.length > 1 ? parts[0] : fullName);
     var lastName = opts.lastName || (parts.length > 1 ? parts.slice(1).join(' ') : '—');
 
+    function appendPrescriptionReminderLog(rec) {
+      if (!rec || !fb || typeof fb.updatePrescriptionWorkflow !== 'function') return;
+      var prsId = opts.prescriptionId || rec.prescription_id || '';
+      if (!prsId && opts.orderRef) {
+        var orders = fb.localDb.getAll(fb.COLLECTIONS.ORDERS) || [];
+        var ord = orders.find(function (o) {
+          return o && o.ref === opts.orderRef && o.prescription_id;
+        });
+        if (ord) prsId = ord.prescription_id;
+      }
+      if (!prsId) return;
+      fb.updatePrescriptionWorkflow(prsId, null, null, {
+        id: 'rlog_' + (rec.id || Date.now().toString(36)),
+        module: opts.reminderType || rec.reminder_type || 'Relance',
+        channel: rec.channel || 'WhatsApp',
+        recipient: rec.phone || '',
+        sender: rec.sender_phone || senderLabel,
+        message: rec.message || '',
+        sentAt: nowIso
+      });
+    }
+
     if (opts.reminderId) {
       var updated = null;
       list = list.map(function (r) {
@@ -217,11 +239,13 @@
         return r;
       });
       fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, list);
+      appendPrescriptionReminderLog(updated);
       return updated;
     }
 
     var newRec = {
       id: 'rem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+      prescription_id: opts.prescriptionId || '',
       tenant_id: opts.tenantId || 'demo-tenant',
       store_id: opts.storeId && opts.storeId !== 'ALL' ? opts.storeId : 'MAG-A',
       order_ref: opts.orderRef || '—',
@@ -241,6 +265,7 @@
       message: opts.message || ''
     };
     fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, [newRec].concat(list));
+    appendPrescriptionReminderLog(newRec);
     return newRec;
   }
 
@@ -1115,6 +1140,53 @@
     });
   }
 
+  function computeDelayInfo(plannedYmd, isDone, doneLabel) {
+    if (isDone) {
+      return { state: 'done', daysDiff: 0, label: doneLabel || 'Terminé', badgeClass: 'status-badge--livree' };
+    }
+    var ymd = String(plannedYmd || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+      return { state: 'none', daysDiff: null, label: 'Date non définie', badgeClass: 'status-badge--prete' };
+    }
+    var today = new Date(todayYmd() + 'T00:00:00');
+    var target = new Date(ymd + 'T00:00:00');
+    var diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
+    if (diffDays < 0) {
+      return {
+        state: 'overdue',
+        daysDiff: diffDays,
+        label: 'Retard ' + Math.abs(diffDays) + 'j',
+        badgeClass: 'status-badge--rupture'
+      };
+    }
+    if (diffDays === 0) {
+      return {
+        state: 'today',
+        daysDiff: 0,
+        label: 'Aujourd’hui',
+        badgeClass: 'status-badge--avance'
+      };
+    }
+    return {
+      state: 'upcoming',
+      daysDiff: diffDays,
+      label: 'J-' + diffDays,
+      badgeClass: diffDays <= 2 ? 'status-badge--atelier' : 'status-badge--prete'
+    };
+  }
+
+  function renderDelayBadgeHtml(plannedYmd, isDone, doneLabel) {
+    var info = computeDelayInfo(plannedYmd, isDone, doneLabel);
+    if (info.state === 'none') return '';
+    return (
+      '<span class="status-badge ' +
+      info.badgeClass +
+      '" style="font-size:11px;padding:2px 7px;">' +
+      escapeHtml(info.label) +
+      '</span>'
+    );
+  }
+
   function computeStoreAlertCounts(storeId) {
     var fb = window.OPTIGEST_FIREBASE;
     var data = window.OPTIGEST_DATA || {};
@@ -1140,7 +1212,16 @@
     var todayStr = todayYmd();
 
     var ordersCount = orders.filter(function (o) {
-      return o.status === 'Prête' || o.status === 'Prête en magasin' || o.dueState === 'blocked' || o.is_blocked;
+      var dCmd = o.datePrevueCommande || o.order_date || '';
+      var isDone = o.status === 'Livrée';
+      var isDueOrReady =
+        o.status === 'Disponible' ||
+        o.status === 'Prête' ||
+        o.status === 'Prête en magasin' ||
+        o.dueState === 'blocked' ||
+        o.is_blocked ||
+        (!isDone && dCmd && dCmd <= todayStr);
+      return isDueOrReady;
     }).length;
 
     var inventoryCount = products.filter(function (p) {
@@ -1148,11 +1229,15 @@
     }).length;
 
     var deliveriesCount = deliveries.filter(function (d) {
-      return d.status === 'Prête' && Boolean(d.quality_checked) && (!d.scheduled_date || d.scheduled_date <= todayStr);
+      if (d.status === 'Livrée') return false;
+      var dLiv = d.datePrevueLivraison || d.scheduled_date || '';
+      return (d.status === 'Prête' && Boolean(d.quality_checked)) || (dLiv && dLiv <= todayStr);
     }).length;
 
     var paymentsCount = payments.filter(function (p) {
-      return p.status === 'En retard' || p.status === 'Échéance due';
+      if (p.status === 'Encaissé') return false;
+      var dPay = p.datePrevuePaiement || p.due_date || '';
+      return p.status === 'En retard' || p.status === 'Échéance due' || (Number(p.due_mad || 0) > 0 && dPay && dPay <= todayStr);
     }).length;
 
     var remindersCount = reminders.filter(function (r) {
@@ -1189,6 +1274,8 @@
     renderReminderBadgeHtml: renderReminderBadgeHtml,
     renderSenderBarHtml: renderSenderBarHtml,
     bindSenderBarEvents: bindSenderBarEvents,
+    computeDelayInfo: computeDelayInfo,
+    renderDelayBadgeHtml: renderDelayBadgeHtml,
     computeStoreAlertCounts: computeStoreAlertCounts
   };
 })();

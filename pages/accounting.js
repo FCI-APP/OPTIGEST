@@ -303,11 +303,51 @@
         return s.id === state.storeId;
       }) || storesList[0];
 
-    var allClientRows = ensureSeeded(CLIENT_LEDGER_COLLECTION, data.CLIENT_LEDGER || []);
+    var storedClientRows = ensureSeeded(CLIENT_LEDGER_COLLECTION, data.CLIENT_LEDGER || []);
+    var linkedPrsIds = {};
+    storedClientRows.forEach(function (r) {
+      if (r && r.prescription_id) linkedPrsIds[r.prescription_id] = true;
+    });
+    var prescriptionsList = fb && fb.localDb ? fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) || [] : [];
+    var projectedLedger = prescriptionsList
+      .filter(function (p) {
+        if (!p || !p.id || linkedPrsIds[p.id]) return false;
+        if (fb && typeof fb.getCollectionClearedAt === 'function') {
+          var clearedAt = fb.getCollectionClearedAt(p.store_id || 'MAG-A', CLIENT_LEDGER_COLLECTION);
+          if (clearedAt) {
+            var pTs = String(p.updated_at || p.created_at || '');
+            if (!pTs || pTs <= clearedAt) return false;
+          }
+        }
+        return true;
+      })
+      .map(function (p) {
+        var wfPay = (p.workflowStatus && p.workflowStatus.paiement) || {};
+        var total = Number(p.total_ttc || 0);
+        var rec = Number(wfPay.paidMad != null ? wfPay.paidMad : p.advance_paid || 0);
+        var dPay = p.datePrevuePaiement || wfPay.datePrevue || p.datePrevueLivraison || p.estimated_delivery_date || p.visit_date || '';
+        return {
+          id: 'clg_' + String(p.id).replace(/^prs_/, ''),
+          prescription_id: p.id,
+          tenant_id: p.tenant_id || 'demo-tenant',
+          store_id: p.store_id || 'MAG-A',
+          date: p.visit_date || p.prescription_date || dPay,
+          visit_date: p.visit_date || '',
+          datePrevuePaiement: dPay,
+          doc_ref: 'FAC-' + String(p.id).slice(-6).toUpperCase(),
+          ref: 'FAC-' + String(p.id).slice(-6).toUpperCase(),
+          client_name: p.client_name || 'Client',
+          total_mad: total,
+          received_mad: rec,
+          due_mad: Math.max(0, total - rec),
+          payment_method: 'Espèces'
+        };
+      });
+    var allClientRows = projectedLedger.concat(storedClientRows);
     var allSupplierRows = ensureSeeded(SUPPLIER_COLLECTION, data.SUPPLIER_LEDGER || []);
 
     var storeClientRows = allClientRows.filter(function (r) {
-      return (state.storeId === 'ALL' || r.store_id === state.storeId) && matchesPeriod(r.date);
+      return (state.storeId === 'ALL' || r.store_id === state.storeId) && matchesPeriod(r.date || r.datePrevuePaiement);
     });
 
     var storeSupplierRows = allSupplierRows.filter(function (r) {

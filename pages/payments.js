@@ -55,14 +55,21 @@
   }
 
   function normalizePayment(p, idx) {
+    var dPay = p.datePrevuePaiement || p.due_date || p.paid_at || todayYmd();
     return {
       id: p.id || 'pay_' + String(idx + 1).padStart(3, '0'),
+      prescription_id: p.prescription_id || '',
       tenant_id: p.tenant_id || 'demo-tenant',
       store_id: p.store_id || 'MAG-A',
       invoice_ref: p.invoice_ref || 'FAC-2026-' + String(2001 + idx),
       order_ref: p.order_ref || '—',
       client_id: p.client_id || '',
       client_name: p.client_name || 'Client',
+      visit_date: p.visit_date || p.paid_at || '',
+      datePrevuePaiement: dPay,
+      due_date: dPay,
+      total_ttc: Number(p.total_ttc != null ? p.total_ttc : p.amount_mad || 0),
+      due_mad: Number(p.due_mad != null ? p.due_mad : p.status === 'Encaissé' ? 0 : p.amount_mad || 0),
       amount_mad: Number(p.amount_mad || 0),
       payment_method: p.payment_method || 'Espèces',
       paid_at: p.paid_at || todayYmd(),
@@ -88,6 +95,7 @@
         amount_mad: 2100,
         payment_method: 'Chèque',
         paid_at: '2026-12-28',
+        datePrevuePaiement: '2026-12-28',
         status: 'En retard'
       },
       {
@@ -101,11 +109,60 @@
         amount_mad: 1200,
         payment_method: 'TPE',
         paid_at: '2026-12-29',
+        datePrevuePaiement: '2026-12-29',
         status: 'Échéance due'
       }
     ];
     var seeded = (data.PAYMENTS || []).concat(extraDue).map(normalizePayment);
-    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.PAYMENTS, seeded).map(normalizePayment);
+    var stored = fb.localDb.seedIfEmpty(fb.COLLECTIONS.PAYMENTS, seeded).map(normalizePayment);
+    var linkedPrsIds = {};
+    stored.forEach(function (p) {
+      if (p && p.prescription_id) linkedPrsIds[p.prescription_id] = true;
+    });
+    var prescriptions = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) || [];
+    var projected = prescriptions
+      .filter(function (p) {
+        if (!p || !p.id || linkedPrsIds[p.id]) return false;
+        if (typeof fb.getCollectionClearedAt === 'function') {
+          var clearedAt = fb.getCollectionClearedAt(p.store_id || 'MAG-A', fb.COLLECTIONS.PAYMENTS);
+          if (clearedAt) {
+            var pTs = String(p.updated_at || p.created_at || '');
+            if (!pTs || pTs <= clearedAt) return false;
+          }
+        }
+        return true;
+      })
+      .map(function (p, idx) {
+        var wfPay = (p.workflowStatus && p.workflowStatus.paiement) || {};
+        var total = Number(p.total_ttc || 0);
+        var paid = Number(p.advance_paid || 0);
+        var due = Number(p.balance_due != null ? p.balance_due : Math.max(0, total - paid));
+        var dPay = p.datePrevuePaiement || wfPay.datePrevue || p.datePrevueLivraison || p.estimated_delivery_date || p.visit_date || todayYmd();
+        var st = wfPay.status || (due <= 0 ? 'Encaissé' : dPay < todayYmd() ? 'En retard' : 'Échéance due');
+        return normalizePayment(
+          {
+            id: 'pay_' + String(p.id).replace(/^prs_/, ''),
+            prescription_id: p.id,
+            tenant_id: p.tenant_id || 'demo-tenant',
+            store_id: p.store_id || 'MAG-A',
+            invoice_ref: 'FAC-' + String(p.id).slice(-6).toUpperCase(),
+            order_ref: 'PRS-' + String(p.id).slice(-6).toUpperCase(),
+            client_id: p.client_id || '',
+            client_name: p.client_name || 'Client',
+            visit_date: p.visit_date || '',
+            datePrevuePaiement: dPay,
+            due_date: dPay,
+            total_ttc: total,
+            due_mad: due,
+            amount_mad: due > 0 ? due : total,
+            payment_method: 'Espèces',
+            paid_at: wfPay.lastPaymentAt || p.visit_date || todayYmd(),
+            status: st
+          },
+          idx
+        );
+      });
+    return projected.concat(stored);
   }
 
   function getClientsList() {
@@ -235,7 +292,16 @@
             escapeHtml(data.formatMad(p.amount_mad)) +
             '</td>' +
             '<td class="tabular-nums">' +
-            escapeHtml(formatDateFr(p.visit_date || p.paid_at)) +
+            escapeHtml(formatDateFr(p.datePrevuePaiement || p.due_date || p.paid_at)) +
+            (window.OPTIGEST_COMM && window.OPTIGEST_COMM.renderDelayBadgeHtml
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderDelayBadgeHtml(
+                  p.datePrevuePaiement || p.due_date || p.paid_at,
+                  p.status === 'Encaissé',
+                  'Soldé'
+                ) +
+                '</div>'
+              : '') +
             '</td>' +
             '<td><span class="status-badge ' +
             getStatusClass(p.status) +
@@ -529,7 +595,7 @@
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
       '<th>Mode</th>' +
       '<th>Montant</th>' +
-      '<th>Date de passage</th>' +
+      '<th>Échéance / Paiement</th>' +
       '<th>Statut</th>' +
       '<th>Actions</th>' +
       '</tr>' +
@@ -567,14 +633,33 @@
 
     container.querySelectorAll('[data-pay-collect]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        btn.disabled = true;
         var pid = btn.getAttribute('data-pay-collect');
         var target = allPayments.find(function (p) {
           return p.id === pid;
         });
         if (!target) {
+          btn.disabled = false;
           return;
         }
-        fb.localDb.update(fb.COLLECTIONS.PAYMENTS, pid, { status: 'Encaissé', paid_at: todayYmd() }).then(function () {
+        var todayStr = todayYmd();
+        var prsId = target.prescription_id || '';
+        var pPay = fb.localDb.update(fb.COLLECTIONS.PAYMENTS, pid, {
+          status: 'Encaissé',
+          due_mad: 0,
+          paid_at: todayStr
+        });
+        var pWf =
+          prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+            ? fb.updatePrescriptionWorkflow(prsId, 'paiement', {
+                status: 'Encaissé',
+                dueMad: 0,
+                paidMad: Number(target.total_ttc || target.amount_mad || 0),
+                lastPaymentAt: todayStr
+              })
+            : Promise.resolve();
+        Promise.all([pPay, pWf]).then(function () {
           if (handlers && handlers.onNotify) {
             handlers.onNotify(target.invoice_ref + ' encaissée (' + data.formatMad(target.amount_mad) + ').');
           }

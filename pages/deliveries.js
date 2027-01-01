@@ -59,7 +59,59 @@
     if (!fb || !fb.localDb) {
       return (data.DELIVERIES || []).slice();
     }
-    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.DELIVERIES, data.DELIVERIES || []);
+    var stored = fb.localDb.seedIfEmpty(fb.COLLECTIONS.DELIVERIES, data.DELIVERIES || []);
+    var linkedPrsIds = {};
+    stored.forEach(function (d) {
+      if (d && d.prescription_id) linkedPrsIds[d.prescription_id] = true;
+    });
+    var prescriptions = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) || [];
+    var projected = prescriptions
+      .filter(function (p) {
+        if (!p || !p.id || linkedPrsIds[p.id]) return false;
+        if (typeof fb.getCollectionClearedAt === 'function') {
+          var clearedAt = fb.getCollectionClearedAt(p.store_id || 'MAG-A', fb.COLLECTIONS.DELIVERIES);
+          if (clearedAt) {
+            var pTs = String(p.updated_at || p.created_at || '');
+            if (!pTs || pTs <= clearedAt) return false;
+          }
+        }
+        return true;
+      })
+      .map(function (p) {
+        var wfLiv = (p.workflowStatus && p.workflowStatus.livraison) || {};
+        var dLiv = p.datePrevueLivraison || wfLiv.datePrevue || p.estimated_delivery_date || p.visit_date || todayYmd();
+        var framePart = [p.frame_brand, p.frame_model_ref].filter(Boolean).join(' ');
+        var lensPart = [p.lens_type, p.lens_brand, p.lens_range].filter(Boolean).join(' · ');
+        return {
+          id: 'del_' + String(p.id).replace(/^prs_/, ''),
+          prescription_id: p.id,
+          source: 'prescriptions',
+          tenant_id: p.tenant_id || 'demo-tenant',
+          store_id: p.store_id || 'MAG-A',
+          order_ref: 'PRS-' + String(p.id).slice(-6).toUpperCase(),
+          client_id: p.client_id || '',
+          client_name: p.client_name || 'Client',
+          phone: p.phone || '',
+          visit_date: p.visit_date || '',
+          datePrevueLivraison: dLiv,
+          scheduled_date: dLiv,
+          equipment_summary: [framePart, lensPart].filter(Boolean).join(' | ') || 'Équipement prescription',
+          frame_brand: p.frame_brand || '',
+          frame_model_ref: p.frame_model_ref || '',
+          frame_origin: p.frame_origin || '',
+          lens_brand: p.lens_brand || '',
+          lens_range: p.lens_range || '',
+          lens_type: p.lens_type || '',
+          due_mad: Number(p.balance_due || 0),
+          quality_checked: Boolean(wfLiv.qualityChecked || wfLiv.status === 'Prête' || wfLiv.status === 'Livrée'),
+          confirmed_delivered_at: wfLiv.confirmedDeliveredAt || null,
+          stock_decremented: Boolean(
+            wfLiv.stockDecremented || (p.workflowStatus && p.workflowStatus.commande && p.workflowStatus.commande.stockDecremented)
+          ),
+          status: wfLiv.status || (p.order_status === 'Livrée' ? 'Livrée' : p.order_status === 'Prête en magasin' ? 'Prête' : 'Planifiée')
+        };
+      });
+    return projected.concat(stored);
   }
 
   function getClientsList() {
@@ -148,6 +200,13 @@
     } else {
       rowsHtml = filteredDeliveries
         .map(function (d) {
+          var plannedLiv = d.datePrevueLivraison || d.scheduled_date || '';
+          var delayBadgeHtml =
+            window.OPTIGEST_COMM && window.OPTIGEST_COMM.renderDelayBadgeHtml
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderDelayBadgeHtml(plannedLiv, d.status === 'Livrée', 'Livrée') +
+                '</div>'
+              : '';
           return (
             '<tr>' +
             '<td><span class="data-table__ref">' +
@@ -163,7 +222,8 @@
               ? '<td>' + escapeHtml(storeMap[d.store_id] || d.store_id) + '</td>'
               : '') +
             '<td class="tabular-nums">' +
-            escapeHtml(formatDateFr(d.scheduled_date)) +
+            escapeHtml(formatDateFr(plannedLiv)) +
+            delayBadgeHtml +
             (d.visit_date ? '<span class="data-table__equip">Passage : ' + escapeHtml(formatDateFr(d.visit_date)) + '</span>' : '') +
             '</td>' +
             '<td>' +
@@ -180,6 +240,9 @@
             '"><span class="status-badge__dot" aria-hidden="true"></span>' +
             escapeHtml(d.status) +
             '</span>' +
+            (d.stock_decremented
+              ? '<div style="margin-top:3px;font-size:11px;color:#15803D;font-weight:600;">Stock décrémenté</div>'
+              : '') +
             (window.OPTIGEST_COMM
               ? '<div style="margin-top:4px;">' +
                 window.OPTIGEST_COMM.renderReminderBadgeHtml(d.order_ref, d.client_name, d.store_id || state.storeId) +
@@ -191,7 +254,7 @@
             (d.status !== 'Livrée'
               ? '<button type="button" class="btn btn--primary btn--sm" data-del-deliver="' +
                 escapeHtml(d.id) +
-                '">Marquer Livrée</button>'
+                '">Confirmer livraison</button>'
               : '') +
             '<button type="button" class="btn btn--primary btn--sm" data-del-wa="' +
             escapeHtml(d.id) +
@@ -506,7 +569,13 @@
           return;
         }
         var nextQc = !target.quality_checked;
-        fb.localDb.update(fb.COLLECTIONS.DELIVERIES, did, { quality_checked: nextQc }).then(function () {
+        var prsId = target.prescription_id || '';
+        var p1 = fb.localDb.update(fb.COLLECTIONS.DELIVERIES, did, { quality_checked: nextQc });
+        var p2 =
+          prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+            ? fb.updatePrescriptionWorkflow(prsId, 'livraison', { qualityChecked: nextQc })
+            : Promise.resolve();
+        Promise.all([p1, p2]).then(function () {
           if (handlers && handlers.onNotify) {
             handlers.onNotify(target.order_ref + ' : contrôle qualité ' + (nextQc ? 'validé.' : 'retiré.'));
           }
@@ -517,21 +586,75 @@
 
     container.querySelectorAll('[data-del-deliver]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        btn.disabled = true;
         var did = btn.getAttribute('data-del-deliver');
         var target = allDeliveries.find(function (d) {
           return d.id === did;
         });
-        if (!target) {
+        if (!target || target.status === 'Livrée') {
+          btn.disabled = false;
           return;
         }
-        fb.localDb
-          .update(fb.COLLECTIONS.DELIVERIES, did, { status: 'Livrée', quality_checked: true })
-          .then(function () {
+        var nowIso = new Date().toISOString();
+        var prsId = target.prescription_id || '';
+        var stockPromise =
+          typeof fb.decrementStockForPrescription === 'function'
+            ? fb.decrementStockForPrescription(target, 'livraison', target.store_id)
+            : Promise.resolve({ summary: '' });
+
+        stockPromise.then(function (stockRes) {
+          var deliveryPatch = {
+            id: target.id,
+            prescription_id: prsId,
+            tenant_id: target.tenant_id || 'demo-tenant',
+            store_id: target.store_id || state.storeId || 'MAG-A',
+            order_ref: target.order_ref,
+            client_id: target.client_id || '',
+            client_name: target.client_name || 'Client',
+            datePrevueLivraison: target.datePrevueLivraison || target.scheduled_date || todayYmd(),
+            scheduled_date: target.scheduled_date || target.datePrevueLivraison || todayYmd(),
+            equipment_summary: target.equipment_summary || '',
+            status: 'Livrée',
+            quality_checked: true,
+            confirmed_delivered_at: nowIso,
+            stock_decremented: true
+          };
+          var pDel = fb.localDb.update(fb.COLLECTIONS.DELIVERIES, did, deliveryPatch);
+          var pWfLiv =
+            prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+              ? fb.updatePrescriptionWorkflow(prsId, 'livraison', {
+                  status: 'Livrée',
+                  qualityChecked: true,
+                  confirmedDeliveredAt: nowIso,
+                  stockDecremented: true
+                })
+              : Promise.resolve();
+          var pWfCmd =
+            prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+              ? fb.updatePrescriptionWorkflow(prsId, 'commande', { status: 'Livrée' })
+              : Promise.resolve();
+
+          // Mettre à jour aussi la commande liée en Livrée sans écraser Prescriptions
+          var allOrds = fb.localDb.getAll(fb.COLLECTIONS.ORDERS) || [];
+          var linkedOrd = allOrds.find(function (o) {
+            return o && ((prsId && o.prescription_id === prsId) || (target.order_ref && o.ref === target.order_ref));
+          });
+          var pOrd = linkedOrd
+            ? fb.localDb.update(fb.COLLECTIONS.ORDERS, linkedOrd.id, { status: 'Livrée', stock_decremented: true })
+            : Promise.resolve();
+
+          return Promise.all([pDel, pWfLiv, pWfCmd, pOrd]).then(function () {
             if (handlers && handlers.onNotify) {
-              handlers.onNotify('Livraison ' + target.order_ref + ' marquée comme Livrée.');
+              var msg = 'Livraison ' + target.order_ref + ' confirmée (Livrée).';
+              if (stockRes && stockRes.summary) {
+                msg += ' ' + stockRes.summary;
+              }
+              handlers.onNotify(msg);
             }
             renderDeliveriesPage(container, state, handlers);
           });
+        });
       });
     });
 

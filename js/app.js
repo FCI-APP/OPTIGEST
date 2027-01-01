@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20270101-50';
+      var ver = getLoadedAppVersion() || '20270101-51';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker

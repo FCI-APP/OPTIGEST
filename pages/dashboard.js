@@ -16,15 +16,19 @@
     stock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
   };
 
-  var ORDER_STATUSES = ['Tous', 'Prête', 'En atelier', 'Livrée', 'Avance payée'];
+  var ORDER_STATUSES = ['Tous', 'En attente', 'Commandée au laboratoire', 'En cours de montage', 'Prête en magasin', 'Livrée'];
 
   function getStatusClass(status) {
     switch (status) {
       case 'Livrée':
         return 'status-badge--livree';
       case 'Prête':
+      case 'Prête en magasin':
+      case 'Disponible':
         return 'status-badge--prete';
       case 'En atelier':
+      case 'Commandée au laboratoire':
+      case 'En cours de montage':
         return 'status-badge--atelier';
       case 'Avance payée':
         return 'status-badge--acompte';
@@ -34,11 +38,28 @@
   }
 
   function escapeHtml(str) {
-    return String(str)
+    return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function todayYmd() {
+    var d = new Date();
+    return (
+      d.getFullYear() +
+      '-' +
+      String(d.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(d.getDate()).padStart(2, '0')
+    );
+  }
+
+  function formatDateFr(ymd) {
+    if (!ymd || ymd.length < 10) return ymd || '—';
+    if (ymd.indexOf('/') !== -1) return ymd;
+    return ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4);
   }
 
   var localState = {
@@ -46,25 +67,183 @@
     selectedDateYmd: ''
   };
 
-  function getLiveOrders(data, fb, state) {
-    var list = fb && fb.localDb
-      ? fb.localDb.seedIfEmpty(fb.COLLECTIONS.ORDERS, data.ORDERS || [])
-      : (data.ORDERS || []);
-    return list.map(function (o) {
-      return {
-        ref: o.ref || o.order_ref || o.id,
-        client: o.client || o.client_name || 'Client',
-        equipment: o.equipment || o.equipment_summary || '',
-        storeId: o.store_id || o.storeId || 'MAG-A',
-        storeName: o.storeName || o.store_id || o.storeId || 'Magasin A',
-        totalMad: Number(o.totalMad != null ? o.totalMad : o.total_mad || 0),
-        dueMad: Number(o.dueMad != null ? o.dueMad : o.due_mad || 0),
-        dueState: o.dueState || (Number(o.dueMad || 0) <= 0 ? 'zero' : 'pending'),
-        date: o.date || o.order_date || '',
-        visit_date: o.visit_date || o.date || o.order_date || '',
-        status: o.status || 'En attente'
-      };
+  function getBddRecordsForStore(data, fb, storeId) {
+    var allBdd =
+      fb && fb.localDb && typeof fb.localDb.seedIfEmpty === 'function'
+        ? fb.localDb.seedIfEmpty(fb.COLLECTIONS.PRESCRIPTIONS, data.PRESCRIPTIONS || [])
+        : (data.PRESCRIPTIONS || []);
+    return (allBdd || []).filter(function (p) {
+      if (!p) return false;
+      var sid = p.store_id || p.storeId || 'MAG-A';
+      return storeId === 'ALL' || sid === storeId;
     });
+  }
+
+  function computeBddAnalytics(bddRecords, periodDays, data, storeMap) {
+    var todayStr = todayYmd();
+    var totalSalesMad = 0;
+    var totalCollectedMad = 0;
+    var totalDueMad = 0;
+    var readyCount = 0;
+    var deliveredCount = 0;
+    var plannedDeliveryCount = 0;
+    var overduePaymentCount = 0;
+    var stockAlertDossiers = 0;
+
+    var dayTotals = {};
+    var mappedDossiers = [];
+
+    bddRecords.forEach(function (p, idx) {
+      var wf = p.workflowStatus || {};
+      var cmdWf = wf.commande || {};
+      var livWf = wf.livraison || {};
+      var payWf = wf.paiement || {};
+
+      var totalTtc = Number(p.total_ttc || 0);
+      var paidMad = Number(payWf.paidMad != null ? payWf.paidMad : p.advance_paid || 0);
+      var dueMad = Number(payWf.dueMad != null ? payWf.dueMad : p.balance_due != null ? p.balance_due : Math.max(0, totalTtc - paidMad));
+
+      var cmdStatus = cmdWf.status || p.order_status || 'En attente';
+      var livStatus = livWf.status || (cmdStatus === 'Livrée' ? 'Livrée' : cmdStatus === 'Prête en magasin' ? 'Prête' : 'Planifiée');
+      var dCmd = p.datePrevueCommande || cmdWf.datePrevue || p.order_date || p.visit_date || '';
+      var dLiv = p.datePrevueLivraison || livWf.datePrevue || p.estimated_delivery_date || '';
+      var dPay = p.datePrevuePaiement || payWf.datePrevue || dLiv || '';
+      var visitYmd = String(p.visit_date || p.prescription_date || dCmd || todayStr).slice(0, 10);
+
+      totalSalesMad += totalTtc;
+      totalCollectedMad += paidMad;
+      totalDueMad += Math.max(0, dueMad);
+
+      if (cmdStatus === 'Prête en magasin' || cmdStatus === 'Prête' || cmdStatus === 'Disponible') {
+        readyCount += 1;
+      }
+      if (livStatus === 'Livrée' || cmdStatus === 'Livrée') {
+        deliveredCount += 1;
+      } else {
+        plannedDeliveryCount += 1;
+      }
+      if (dueMad > 0 && dPay && dPay <= todayStr) {
+        overduePaymentCount += 1;
+      }
+      var hasStockAlert = Boolean(
+        (cmdWf.stockDecrementResult && Array.isArray(cmdWf.stockDecrementResult.alerts) && cmdWf.stockDecrementResult.alerts.length > 0) ||
+          (livWf.stockDecrementResult && Array.isArray(livWf.stockDecrementResult.alerts) && livWf.stockDecrementResult.alerts.length > 0)
+      );
+      if (hasStockAlert) {
+        stockAlertDossiers += 1;
+      }
+
+      dayTotals[visitYmd] = (dayTotals[visitYmd] || 0) + totalTtc;
+
+      var framePart = [p.frame_brand, p.frame_model_ref].filter(Boolean).join(' ');
+      var lensPart = [p.lens_type, p.lens_brand, p.lens_range].filter(Boolean).join(' · ');
+      var equip = [framePart, lensPart].filter(Boolean).join(' | ') || 'Équipement optique';
+      var sid = p.store_id || p.storeId || 'MAG-A';
+
+      mappedDossiers.push({
+        ref: 'BDD-' + String(p.id || idx).slice(-6).toUpperCase(),
+        client: p.client_name || 'Client',
+        equipment: equip,
+        storeId: sid,
+        storeName: storeMap[sid] || sid,
+        totalMad: totalTtc,
+        dueMad: Math.max(0, dueMad),
+        dueState: dueMad <= 0 ? 'zero' : dPay && dPay < todayStr ? 'blocked' : 'pending',
+        date: formatDateFr(visitYmd),
+        visit_date: visitYmd,
+        datePrevueCommande: dCmd,
+        datePrevueLivraison: dLiv,
+        datePrevuePaiement: dPay,
+        status: cmdStatus
+      });
+    });
+
+    // Série journalière sur 7j ou 14j exclusivement depuis BDD
+    var chartLabels = [];
+    var chartValues = [];
+    var baseDate = new Date();
+    for (var i = periodDays - 1; i >= 0; i--) {
+      var d = new Date(baseDate.getTime());
+      d.setDate(d.getDate() - i);
+      var ymd =
+        d.getFullYear() +
+        '-' +
+        String(d.getMonth() + 1).padStart(2, '0') +
+        '-' +
+        String(d.getDate()).padStart(2, '0');
+      chartLabels.push(ymd.slice(8, 10) + '/' + ymd.slice(5, 7));
+      chartValues.push(Math.round(dayTotals[ymd] || 0));
+    }
+
+    var kpis = [
+      {
+        id: 'kpi-bdd-sales',
+        label: 'Chiffre d’affaires TTC (BDD)',
+        icon: 'sales',
+        value: data.formatMad(totalSalesMad),
+        detail: bddRecords.length + ' dossier(s) consolidé(s) BDD',
+        statusText: 'Source BDD',
+        statusTone: 'primary',
+        cardTone: 'primary'
+      },
+      {
+        id: 'kpi-bdd-cash',
+        label: 'Encaissements reçus',
+        icon: 'cash',
+        value: data.formatMad(totalCollectedMad),
+        detail: 'Avances et règlements BDD',
+        statusText: totalSalesMad > 0 ? Math.round((totalCollectedMad / totalSalesMad) * 100) + ' % encaissé' : '0 %',
+        statusTone: 'success',
+        cardTone: 'success'
+      },
+      {
+        id: 'kpi-bdd-ready',
+        label: 'Commandes disponibles',
+        icon: 'ready',
+        value: String(readyCount),
+        detail: 'Prêtes en magasin (workflow BDD)',
+        statusText: readyCount > 0 ? 'À retirer' : 'À jour',
+        statusTone: readyCount > 0 ? 'warning' : 'success',
+        cardTone: 'primary'
+      },
+      {
+        id: 'kpi-bdd-delivery',
+        label: 'Livraisons effectuées',
+        icon: 'delivery',
+        value: String(deliveredCount),
+        detail: plannedDeliveryCount + ' livraison(s) planifiée(s)',
+        statusText: 'Suivi BDD',
+        statusTone: 'success',
+        cardTone: 'success'
+      },
+      {
+        id: 'kpi-bdd-due',
+        label: 'Soldes restants dus',
+        icon: 'due',
+        value: data.formatMad(totalDueMad),
+        detail: overduePaymentCount + ' échéance(s) due(s) / échue(s)',
+        statusText: overduePaymentCount > 0 ? 'Relance requise' : 'Maîtrisé',
+        statusTone: overduePaymentCount > 0 ? 'warning' : 'success',
+        cardTone: 'warning'
+      },
+      {
+        id: 'kpi-bdd-stock',
+        label: 'Alertes stock liées BDD',
+        icon: 'stock',
+        value: String(stockAlertDossiers),
+        detail: 'Dossiers avec rupture / SKU absent',
+        statusText: stockAlertDossiers > 0 ? 'À contrôler' : 'Cohérent',
+        statusTone: stockAlertDossiers > 0 ? 'warning' : 'success',
+        cardTone: 'warning'
+      }
+    ];
+
+    return {
+      kpis: kpis,
+      chartLabels: chartLabels,
+      chartValues: chartValues,
+      dossiers: mappedDossiers
+    };
   }
 
   function renderDashboard(container, state, handlers) {
@@ -77,32 +256,25 @@
         return s.id === state.storeId;
       }) || storesList[0];
 
-    var isLive = Boolean(state.liveData && !state.demoMode);
-    var kpis = isLive
-      ? state.liveData.kpis
-      : (data.KPI_BY_STORE[state.storeId] || data.KPI_BY_STORE['MAG-A']);
+    var storeMap = {};
+    storesList.forEach(function (s) {
+      storeMap[s.id] = s.shortName || s.name;
+    });
 
     var periodDays = state.chartPeriod === '14j' ? 14 : 7;
-    var chartLabels;
-    var chartValues;
-    if (isLive) {
-      chartLabels = state.liveData.chartLabels;
-      chartValues = state.liveData.chartValues;
-    } else {
-      var fullLabels = data.SALES_SERIES.labels14;
-      var fullValues = data.SALES_SERIES[state.storeId] || data.SALES_SERIES['MAG-A'];
-      chartLabels = fullLabels.slice(fullLabels.length - periodDays);
-      chartValues = fullValues.slice(fullValues.length - periodDays);
-    }
+    var bddRecords = getBddRecordsForStore(data, fb, state.storeId);
+    var analytics = computeBddAnalytics(bddRecords, periodDays, data, storeMap);
 
+    var kpis = analytics.kpis;
+    var chartLabels = analytics.chartLabels;
+    var chartValues = analytics.chartValues;
     var periodTotal = chartValues.reduce(function (acc, val) {
       return acc + val;
     }, 0);
 
-    var sourceOrders = isLive ? state.liveData.orders : getLiveOrders(data, fb, state);
+    var sourceOrders = analytics.dossiers;
     var searchTerm = (state.searchQuery || '').trim().toLowerCase();
     var filteredOrders = sourceOrders.filter(function (order) {
-      var matchStore = isLive || state.storeId === 'ALL' || order.storeId === state.storeId;
       var matchStatus = state.orderStatusFilter === 'Tous' || order.status === state.orderStatusFilter;
       var matchClientDate = !cf || cf.matchesRecord(order, localState.selectedClientKey, localState.selectedDateYmd);
       var matchSearch =
@@ -111,7 +283,7 @@
         order.client.toLowerCase().indexOf(searchTerm) !== -1 ||
         order.equipment.toLowerCase().indexOf(searchTerm) !== -1 ||
         order.status.toLowerCase().indexOf(searchTerm) !== -1;
-      return matchStore && matchStatus && matchClientDate && matchSearch;
+      return matchStatus && matchClientDate && matchSearch;
     });
 
     var kpiCardsHtml = kpis
@@ -166,7 +338,7 @@
       orderRowsHtml =
         '<tr><td colspan="' +
         (state.storeId === 'ALL' ? '8' : '7') +
-        '" class="table-empty">Aucune commande ne correspond aux critères sélectionnés.</td></tr>';
+        '" class="table-empty">Aucun dossier BDD ne correspond aux critères sélectionnés. Archivez une prescription pour alimenter le tableau de bord.</td></tr>';
     } else {
       orderRowsHtml = filteredOrders
         .map(function (order) {
@@ -178,7 +350,7 @@
               : 'data-table__due--pending';
           var dueLabel = order.dueMad === 0 ? 'Soldé (0 MAD)' : data.formatMad(order.dueMad);
           if (order.dueState === 'blocked') {
-            dueLabel += ' · Bloqué';
+            dueLabel += ' · Échue';
           }
 
           return (
@@ -220,35 +392,29 @@
       '<div class="page-header">' +
       '<div class="page-header__title-group">' +
       '<div class="page-title-row">' +
-      '<h1 class="page-title" id="dashboard-heading">Analyse &amp; Pilotage</h1>' +
-      '<span class="demo-badge">Mode Démo · Phase 1</span>' +
+      '<h1 class="page-title" id="dashboard-heading">Analyse &amp; Pilotage (TDB)</h1>' +
+      '<span class="demo-badge">Source exclusive : BDD (' + bddRecords.length + ')</span>' +
       '</div>' +
       '<p class="page-subtitle">Magasin actif : <strong>' +
       escapeHtml(activeStore.name) +
-      '</strong> — Données de démonstration en MAD, sans connexion base de données.</p>' +
+      '</strong> — Tous les KPI, graphiques et dossiers sont calculés exclusivement depuis la collection BDD (<code>storeId=' +
+      escapeHtml(state.storeId) +
+      '</code>).</p>' +
       '</div>' +
       '<div class="quick-actions" aria-label="Raccourcis rapides">' +
-      '<button type="button" class="btn btn--primary" id="shortcut-new-order">+ Nouvelle Commande</button>' +
-      '<button type="button" class="btn btn--secondary" id="shortcut-new-client">Nouveau client</button>' +
+      '<button type="button" class="btn btn--primary" id="shortcut-new-order">+ Nouvelle Prescription</button>' +
+      '<button type="button" class="btn btn--secondary" id="shortcut-new-client">Voir Archives &amp; BDD</button>' +
       '<button type="button" class="btn btn--accent" id="shortcut-ai-agent">Agent IA</button>' +
       '</div>' +
       '</div>' +
-      '<div class="scope-notice" role="note">' +
-      '<div class="scope-notice__text">' +
-      '<span><strong>Périmètre Phase 1 :</strong> aperçu visuel uniquement. Les permissions par rôle et l’isolation multi-magasins (<code style="font-family:var(--font-mono);">store_id</code>) seront appliquées côté serveur et base de données aux phases suivantes.</span>' +
-      '</div>' +
-      '<span class="scope-notice__store">' +
-      escapeHtml(activeStore.scopeLabel) +
-      '</span>' +
-      '</div>' +
-      '<div class="kpi-grid" aria-label="Indicateurs clés du jour">' +
+      '<div class="kpi-grid" aria-label="Indicateurs clés BDD">' +
       kpiCardsHtml +
       '</div>' +
       '<section class="panel-card" aria-labelledby="sales-chart-title">' +
       '<div class="panel-card__header">' +
       '<div>' +
-      '<h2 class="panel-card__title" id="sales-chart-title">Évolution des ventes (MAD)</h2>' +
-      '<p class="panel-card__subtitle">Courbe démo des ventes journalières pour ' +
+      '<h2 class="panel-card__title" id="sales-chart-title">Évolution des ventes BDD (MAD)</h2>' +
+      '<p class="panel-card__subtitle">Courbe temps réel calculée exclusivement depuis la BDD pour ' +
       escapeHtml(activeStore.shortName) +
       ' · Survolez un point pour le détail.</p>' +
       '</div>' +
@@ -264,7 +430,7 @@
       '<div class="panel-card__body">' +
       '<div class="chart-summary-row">' +
       '<div>' +
-      '<span style="display:block;font-size:12px;color:var(--color-text-muted);">Total période (' +
+      '<span style="display:block;font-size:12px;color:var(--color-text-muted);">Total période BDD (' +
       periodDays +
       ' jours)</span>' +
       '<span class="chart-total tabular-nums">' +
@@ -272,7 +438,7 @@
       '</span>' +
       '</div>' +
       '<div class="chart-legend">' +
-      '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:#FC7519;"></span>Ventes journalières (MAD)</span>' +
+      '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:#FC7519;"></span>Ventes journalières BDD (MAD)</span>' +
       '<span class="chart-legend__item"><span class="chart-legend__swatch" style="background:#2E9E63;"></span>Jour en cours</span>' +
       '</div>' +
       '</div>' +
@@ -282,10 +448,10 @@
       '<section class="panel-card" aria-labelledby="recent-orders-title">' +
       '<div class="panel-card__header">' +
       '<div>' +
-      '<h2 class="panel-card__title" id="recent-orders-title">Commandes récentes</h2>' +
+      '<h2 class="panel-card__title" id="recent-orders-title">Dossiers récents (Source BDD)</h2>' +
       '<p class="panel-card__subtitle">' +
       filteredOrders.length +
-      ' commande(s) affichée(s)' +
+      ' dossier(s) BDD affiché(s)' +
       (searchTerm ? ' · filtre recherche : « ' + escapeHtml(state.searchQuery) + ' »' : '') +
       '</p>' +
       '</div>' +
@@ -306,7 +472,7 @@
       '<th>Nom &amp; Prénom</th>' +
       '<th>Équipement</th>' +
       (state.storeId === 'ALL' ? '<th>Magasin</th>' : '') +
-      '<th>Montant</th>' +
+      '<th>Montant TTC</th>' +
       '<th>Reste dû</th>' +
       '<th>Date de passage</th>' +
       '<th>Statut</th>' +
@@ -318,20 +484,6 @@
       '</table>' +
       '</div>' +
       '</section>' +
-      '<aside class="roadmap-strip" aria-label="Avancement du projet OPTIGEST v3.0">' +
-      '<div class="roadmap-strip__col">' +
-      '<span class="roadmap-strip__tag roadmap-strip__tag--done">Réalisé · Phase 1</span>' +
-      '<p class="roadmap-strip__desc">Identité Prisme &amp; Atelier, navigation 10 modules, sélecteur magasin UI, Tableau de bord démo et coquille Agent IA.</p>' +
-      '</div>' +
-      '<div class="roadmap-strip__col">' +
-      '<span class="roadmap-strip__tag roadmap-strip__tag--next">En cours / Phases suivantes</span>' +
-      '<p class="roadmap-strip__desc">Déploiement des Modules 02 à 09, base de données, authentification et isolation serveur par store_id.</p>' +
-      '</div>' +
-      '<div class="roadmap-strip__col">' +
-      '<span class="roadmap-strip__tag roadmap-strip__tag--later">Prévu · Phase 8</span>' +
-      '<p class="roadmap-strip__desc">Activation de l’Agent Opticien IA en Mode Hybride (Google Gemini + garde-fou sans diagnostic médical + ai_logs).</p>' +
-      '</div>' +
-      '</aside>' +
       '</section>';
 
     var chartContainer = container.querySelector('#sales-chart-container');
@@ -358,14 +510,14 @@
     var newOrderBtn = container.querySelector('#shortcut-new-order');
     if (newOrderBtn) {
       newOrderBtn.addEventListener('click', function () {
-        handlers.onQuickShortcut('orders', 'Création de commande disponible en phase suivante (Module 06).');
+        handlers.onQuickShortcut('prescriptions', 'Ouverture de la feuille Prescriptions.');
       });
     }
 
     var newClientBtn = container.querySelector('#shortcut-new-client');
     if (newClientBtn) {
       newClientBtn.addEventListener('click', function () {
-        handlers.onQuickShortcut('clients', 'Création client disponible en phase suivante (Module 02).');
+        handlers.onQuickShortcut('bdd', 'Ouverture des Archives & BDD.');
       });
     }
 

@@ -136,14 +136,36 @@
       '<div><span class="shell-card__meta-label">Matière &amp; Montage</span><strong>' + escapeHtml([p.frame_material, p.frame_mount_type].filter(Boolean).join(' · ') || '—') + '</strong></div>' +
       '<div><span class="shell-card__meta-label">Dimensions (Cal/Pont/Br.)</span><strong>' + escapeHtml(dimsStr) + '</strong></div>' +
       '</div></div>' +
-      '<div class="prs-eye-section"><div class="prs-eye-section__title">7. Suivi commercial et atelier</div>' +
+      '<div class="prs-eye-section"><div class="prs-eye-section__title">7. Suivi commercial, dates prévues &amp; workflow</div>' +
       '<div class="prs-grid prs-grid--4">' +
       '<div><span class="shell-card__meta-label">Prix Monture / OD / OG</span><strong>' + escapeHtml(data.formatMad(p.price_frame || 0) + ' / ' + data.formatMad(p.price_lens_od || 0) + ' / ' + data.formatMad(p.price_lens_og || 0)) + '</strong></div>' +
       '<div><span class="shell-card__meta-label">Total TTC</span><strong>' + escapeHtml(data.formatMad(p.total_ttc || 0)) + '</strong></div>' +
       '<div><span class="shell-card__meta-label">Mutuelle / Reste client</span><strong>' + escapeHtml(data.formatMad(p.insurance_coverage || 0) + ' / ' + data.formatMad(p.client_remaining || 0)) + '</strong></div>' +
       '<div><span class="shell-card__meta-label">Avance / Solde restant</span><strong>' + escapeHtml(data.formatMad(p.advance_paid || 0) + ' / ' + data.formatMad(p.balance_due || 0)) + '</strong></div>' +
-      '<div><span class="shell-card__meta-label">Date commande / Livraison</span><strong>' + escapeHtml(formatDateFr(p.order_date) + ' → ' + formatDateFr(p.estimated_delivery_date)) + '</strong></div>' +
-      '<div><span class="shell-card__meta-label">Statut commande</span><strong>' + escapeHtml(p.order_status || '—') + '</strong></div>' +
+      '<div><span class="shell-card__meta-label">Date prévue commande</span><strong>' + escapeHtml(formatDateFr(p.datePrevueCommande || p.order_date)) + '</strong></div>' +
+      '<div><span class="shell-card__meta-label">Date prévue livraison</span><strong>' + escapeHtml(formatDateFr(p.datePrevueLivraison || p.estimated_delivery_date)) + '</strong></div>' +
+      '<div><span class="shell-card__meta-label">Date prévue paiement</span><strong>' + escapeHtml(formatDateFr(p.datePrevuePaiement || p.datePrevueLivraison || p.estimated_delivery_date)) + '</strong></div>' +
+      '<div><span class="shell-card__meta-label">Workflow (Cmd / Liv / Pay)</span><strong>' +
+      escapeHtml(
+        ((p.workflowStatus && p.workflowStatus.commande && p.workflowStatus.commande.status) || p.order_status || 'En attente') +
+          ' · ' +
+          ((p.workflowStatus && p.workflowStatus.livraison && p.workflowStatus.livraison.status) || 'Planifiée') +
+          ' · ' +
+          ((p.workflowStatus && p.workflowStatus.paiement && p.workflowStatus.paiement.status) || (Number(p.balance_due || 0) <= 0 ? 'Encaissé' : 'Échéance due'))
+      ) +
+      '</strong></div>' +
+      '<div><span class="shell-card__meta-label">Décrémentation stock</span><strong>' +
+      escapeHtml(
+        (p.workflowStatus &&
+          ((p.workflowStatus.commande && p.workflowStatus.commande.stockDecremented) ||
+            (p.workflowStatus.livraison && p.workflowStatus.livraison.stockDecremented)))
+          ? 'Effectuée'
+          : 'En attente de confirmation'
+      ) +
+      '</strong></div>' +
+      '<div><span class="shell-card__meta-label">Rappels journalisés</span><strong>' +
+      escapeHtml(String(Array.isArray(p.remindersLog) ? p.remindersLog.length : 0) + ' envoi(s)') +
+      '</strong></div>' +
       '<div><span class="shell-card__meta-label">Validation client</span>' + sigHtml + '</div>' +
       '</div></div>' +
       '</div>' +

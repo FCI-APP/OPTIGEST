@@ -200,7 +200,97 @@
     if (!fb || !fb.localDb) {
       return (data.REMINDERS || []).slice();
     }
-    return fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
+    var stored = fb.localDb.seedIfEmpty(fb.COLLECTIONS.REMINDERS, data.REMINDERS || []);
+    var existingSlots = {};
+    stored.forEach(function (r) {
+      if (r && r.prescription_id && r.reminder_slot) {
+        existingSlots[r.prescription_id + '::' + r.reminder_slot] = true;
+      }
+      if (r && r.id) {
+        existingSlots[r.id] = true;
+      }
+    });
+
+    var prescriptions = fb.localDb.getAll(fb.COLLECTIONS.PRESCRIPTIONS) || [];
+    var today = todayYmd();
+    var projected = [];
+    prescriptions.forEach(function (p) {
+      if (!p || !p.id) return;
+      var sid = p.store_id || 'MAG-A';
+      if (typeof fb.getCollectionClearedAt === 'function') {
+        var clearedAt = fb.getCollectionClearedAt(sid, fb.COLLECTIONS.REMINDERS);
+        if (clearedAt) {
+          var pTs = String(p.updated_at || p.created_at || '');
+          if (!pTs || pTs <= clearedAt) return;
+        }
+      }
+      var wf = p.workflowStatus || {};
+      var dCmd = p.datePrevueCommande || (wf.commande && wf.commande.datePrevue) || p.order_date || '';
+      var dLiv = p.datePrevueLivraison || (wf.livraison && wf.livraison.datePrevue) || p.estimated_delivery_date || '';
+      var dPay = p.datePrevuePaiement || (wf.paiement && wf.paiement.datePrevue) || dLiv || '';
+      var ref = 'PRS-' + String(p.id).slice(-6).toUpperCase();
+      var due = Number(p.balance_due || 0);
+      var cmdStatus = (wf.commande && wf.commande.status) || p.order_status || 'En attente';
+      var livStatus = (wf.livraison && wf.livraison.status) || (cmdStatus === 'Livrée' ? 'Livrée' : 'Planifiée');
+
+      var slots = [];
+      if (dCmd && cmdStatus !== 'Livrée') {
+        slots.push({
+          slot: 'commande',
+          id: 'rem_cmd_' + String(p.id).replace(/^prs_/, ''),
+          type: 'Commande prête',
+          date: dCmd,
+          status: cmdStatus === 'Prête en magasin' || cmdStatus === 'Disponible' || dCmd <= today ? 'À envoyer' : 'Planifié',
+          msg: 'Bonjour ' + (p.client_name || 'Client') + ', suivi de votre commande optique (' + ref + ', date prévue : ' + formatDateFr(dCmd) + ').'
+        });
+      }
+      if (dLiv && livStatus !== 'Livrée') {
+        slots.push({
+          slot: 'livraison',
+          id: 'rem_liv_' + String(p.id).replace(/^prs_/, ''),
+          type: 'Livraison prévue',
+          date: dLiv,
+          status: livStatus === 'Prête' || dLiv <= today ? 'À envoyer' : 'Planifié',
+          msg: 'Bonjour ' + (p.client_name || 'Client') + ', votre équipement optique (' + ref + ') est prévu pour retrait le ' + formatDateFr(dLiv) + '.'
+        });
+      }
+      if (dPay && due > 0) {
+        slots.push({
+          slot: 'paiement',
+          id: 'rem_pay_' + String(p.id).replace(/^prs_/, ''),
+          type: 'Échéance / Solde dû',
+          date: dPay,
+          status: dPay <= today ? 'À envoyer' : 'Planifié',
+          msg: 'Bonjour ' + (p.client_name || 'Client') + ', rappel d’échéance (' + formatDateFr(dPay) + ') pour votre dossier ' + ref + ' (reste à régler : ' + Math.round(due) + ' MAD).'
+        });
+      }
+
+      slots.forEach(function (s) {
+        if (existingSlots[s.id] || existingSlots[p.id + '::' + s.slot]) return;
+        projected.push({
+          id: s.id,
+          prescription_id: p.id,
+          reminder_slot: s.slot,
+          tenant_id: p.tenant_id || 'demo-tenant',
+          store_id: sid,
+          order_ref: ref,
+          client_id: p.client_id || '',
+          client_name: p.client_name || 'Client',
+          first_name: p.first_name || '',
+          last_name: p.last_name || '',
+          phone: p.phone || '',
+          visit_date: p.visit_date || '',
+          channel: 'WhatsApp',
+          reminder_type: s.type,
+          scheduled_date: s.date,
+          due_mad: due,
+          status: s.status,
+          message: s.msg
+        });
+      });
+    });
+
+    return projected.concat(stored);
   }
 
   function getClientsList() {
@@ -355,6 +445,11 @@
               : '') +
             '<td class="tabular-nums">' +
             escapeHtml(formatDateFr(r.scheduled_date)) +
+            (window.OPTIGEST_COMM && window.OPTIGEST_COMM.renderDelayBadgeHtml
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderDelayBadgeHtml(r.scheduled_date, r.status === 'Envoyé', 'Envoyé') +
+                '</div>'
+              : '') +
             '</td>' +
             '<td><span class="status-badge ' +
             getStatusClass(r.status) +

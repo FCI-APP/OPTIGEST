@@ -175,8 +175,10 @@
     var due = o.due_mad != null ? Number(o.due_mad) : Number(o.dueMad || 0);
     var paid = o.paid_mad != null ? Number(o.paid_mad) : Math.max(total - due, 0);
     var isBlocked = o.is_blocked != null ? Boolean(o.is_blocked) : o.dueState === 'blocked';
+    var dCmd = o.datePrevueCommande || o.order_date || '';
     return {
       id: o.id || 'ord_' + String(idx + 1).padStart(3, '0'),
+      prescription_id: o.prescription_id || '',
       source: 'orders',
       tenant_id: o.tenant_id || 'demo-tenant',
       store_id: o.store_id || o.storeId || 'MAG-A',
@@ -184,8 +186,12 @@
       ref: o.ref || o.order_ref || 'CMD-2026-' + (1050 + idx),
       client_id: o.client_id || '',
       client: o.client || o.client_name || 'Client',
+      phone: o.phone || '',
+      visit_date: o.visit_date || '',
       equipment: o.equipment || o.equipment_summary || '',
       frame_brand: o.frame_brand || '',
+      frame_model_ref: o.frame_model_ref || '',
+      frame_origin: o.frame_origin || '',
       frame_material: o.frame_material || '',
       frame_mount_type: o.frame_mount_type || '',
       lens_type: o.lens_type || '',
@@ -196,7 +202,13 @@
       paidMad: paid,
       dueMad: due,
       dueState: due <= 0 ? 'zero' : isBlocked ? 'blocked' : 'pending',
-      date: o.date || o.order_date || todayFr(),
+      date: dCmd ? formatDateFr(dCmd) : o.date || todayFr(),
+      order_date: dCmd,
+      datePrevueCommande: dCmd,
+      datePrevueLivraison: o.datePrevueLivraison || '',
+      datePrevuePaiement: o.datePrevuePaiement || '',
+      confirmed_available_at: o.confirmed_available_at || null,
+      stock_decremented: Boolean(o.stock_decremented),
       status: o.status || 'En attente'
     };
   }
@@ -245,8 +257,11 @@
         var total = Number(p.total_ttc || 0);
         var paid = Number(p.advance_paid || 0);
         var due = Number(p.balance_due != null ? p.balance_due : Math.max(0, total - paid));
+        var wfCmd = (p.workflowStatus && p.workflowStatus.commande) || {};
+        var dCmd = p.datePrevueCommande || wfCmd.datePrevue || p.order_date || p.visit_date || p.prescription_date || '';
         return {
           id: p.id,
+          prescription_id: p.id,
           source: 'prescriptions',
           tenant_id: p.tenant_id || 'demo-tenant',
           store_id: p.store_id || 'MAG-A',
@@ -254,8 +269,12 @@
           ref: 'PRS-' + String(p.id || '').slice(-6).toUpperCase(),
           client_id: p.client_id || '',
           client: p.client_name || 'Client',
+          phone: p.phone || '',
+          visit_date: p.visit_date || '',
           equipment: formatEquipmentFromParts(p) || 'Équipement prescription',
           frame_brand: p.frame_brand || '',
+          frame_model_ref: p.frame_model_ref || '',
+          frame_origin: p.frame_origin || '',
           frame_material: p.frame_material || '',
           frame_mount_type: p.frame_mount_type || '',
           lens_type: p.lens_type || '',
@@ -266,8 +285,14 @@
           paidMad: paid,
           dueMad: due,
           dueState: due <= 0 ? 'zero' : 'pending',
-          date: formatDateFr(p.order_date || p.visit_date || p.prescription_date),
-          status: p.order_status || 'En attente'
+          date: formatDateFr(dCmd),
+          order_date: dCmd,
+          datePrevueCommande: dCmd,
+          datePrevueLivraison: p.datePrevueLivraison || p.estimated_delivery_date || '',
+          datePrevuePaiement: p.datePrevuePaiement || '',
+          confirmed_available_at: wfCmd.confirmedAvailableAt || null,
+          stock_decremented: Boolean(wfCmd.stockDecremented),
+          status: wfCmd.status || p.order_status || 'En attente'
         };
       });
   }
@@ -421,12 +446,24 @@
             '</td>' +
             '<td class="tabular-nums">' +
             escapeHtml(o.date) +
+            (window.OPTIGEST_COMM && window.OPTIGEST_COMM.renderDelayBadgeHtml
+              ? '<div style="margin-top:4px;">' +
+                window.OPTIGEST_COMM.renderDelayBadgeHtml(
+                  o.datePrevueCommande || o.order_date,
+                  o.status === 'Disponible' || o.status === 'Prête' || o.status === 'Prête en magasin' || o.status === 'Livrée',
+                  o.status === 'Livrée' ? 'Livrée' : 'Disponible'
+                ) +
+                '</div>'
+              : '') +
             '</td>' +
             '<td><span class="status-badge ' +
             getStatusClass(o.status) +
             '"><span class="status-badge__dot" aria-hidden="true"></span>' +
             escapeHtml(o.status) +
             '</span>' +
+            (o.stock_decremented
+              ? '<div style="margin-top:3px;font-size:11px;color:#15803D;font-weight:600;">Stock décrémenté</div>'
+              : '') +
             (window.OPTIGEST_COMM
               ? '<div style="margin-top:4px;">' +
                 window.OPTIGEST_COMM.renderReminderBadgeHtml(o.ref, o.client, o.store_id || state.storeId) +
@@ -435,7 +472,13 @@
             '</td>' +
             '<td>' +
             '<div class="table-actions">' +
-            (nextStatus
+            (o.status !== 'Prête' && o.status !== 'Prête en magasin' && o.status !== 'Disponible' && o.status !== 'Livrée'
+              ? '<button type="button" class="btn btn--primary btn--sm" data-ord-confirm-avail="' +
+                escapeHtml(o.id) +
+                '" data-ord-source="' +
+                escapeHtml(o.source) +
+                '">Confirmer disponibilité</button>'
+              : nextStatus
               ? '<button type="button" class="btn btn--primary btn--sm" data-ord-advance="' +
                 escapeHtml(o.id) +
                 '" data-ord-source="' +
@@ -782,31 +825,138 @@
       });
     });
 
+    container.querySelectorAll('[data-ord-confirm-avail]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        var oid = btn.getAttribute('data-ord-confirm-avail');
+        var src = btn.getAttribute('data-ord-source');
+        var item = allOrders.find(function (o) {
+          return o.id === oid;
+        });
+        if (!item) {
+          btn.disabled = false;
+          return;
+        }
+        var nowIso = new Date().toISOString();
+        var prsId = item.prescription_id || (src === 'prescriptions' ? oid : '');
+        var stockPromise =
+          typeof fb.decrementStockForPrescription === 'function'
+            ? fb.decrementStockForPrescription(item, 'commande', item.store_id)
+            : Promise.resolve({ summary: '' });
+
+        stockPromise.then(function (stockRes) {
+          var pOrder =
+            src === 'prescriptions'
+              ? Promise.resolve()
+              : fb.localDb.update(fb.COLLECTIONS.ORDERS, oid, {
+                  status: 'Prête en magasin',
+                  confirmed_available_at: nowIso,
+                  stock_decremented: true
+                });
+          var pWfCmd =
+            prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+              ? fb.updatePrescriptionWorkflow(prsId, 'commande', {
+                  status: 'Prête en magasin',
+                  confirmedAvailableAt: nowIso,
+                  stockDecremented: true
+                })
+              : Promise.resolve();
+          var pWfLiv =
+            prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+              ? fb.updatePrescriptionWorkflow(prsId, 'livraison', {
+                  status: 'Prête',
+                  qualityChecked: true
+                })
+              : Promise.resolve();
+
+          // Mettre la livraison liée au statut Prête sans écraser Prescriptions
+          var allDels = fb.localDb.getAll(fb.COLLECTIONS.DELIVERIES) || [];
+          var linkedDel = allDels.find(function (d) {
+            return d && ((prsId && d.prescription_id === prsId) || (item.ref && d.order_ref === item.ref));
+          });
+          var pDel = linkedDel
+            ? fb.localDb.update(fb.COLLECTIONS.DELIVERIES, linkedDel.id, {
+                status: 'Prête',
+                quality_checked: true,
+                stock_decremented: true
+              })
+            : Promise.resolve();
+
+          return Promise.all([pOrder, pWfCmd, pWfLiv, pDel]).then(function () {
+            if (handlers && handlers.onNotify) {
+              var msg = 'Disponibilité confirmée pour ' + item.ref + ' (Prête en magasin).';
+              if (stockRes && stockRes.summary) {
+                msg += ' ' + stockRes.summary;
+              }
+              handlers.onNotify(msg);
+            }
+            renderOrdersPage(container, state, handlers);
+          });
+        });
+      });
+    });
+
     container.querySelectorAll('[data-ord-advance]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        btn.disabled = true;
         var oid = btn.getAttribute('data-ord-advance');
         var src = btn.getAttribute('data-ord-source');
         var item = allOrders.find(function (o) {
           return o.id === oid;
         });
-        if (!item) return;
-        var next = getNextStatus(item.status);
-        if (!next) return;
-        if (src === 'prescriptions') {
-          fb.localDb.update(fb.COLLECTIONS.PRESCRIPTIONS, oid, { order_status: next }).then(function () {
-            if (handlers && handlers.onNotify) {
-              handlers.onNotify('Commande ' + item.ref + ' passée au statut « ' + next + ' ».');
-            }
-            renderOrdersPage(container, state, handlers);
-          });
-        } else {
-          fb.localDb.update(fb.COLLECTIONS.ORDERS, oid, { status: next }).then(function () {
-            if (handlers && handlers.onNotify) {
-              handlers.onNotify('Commande ' + item.ref + ' passée au statut « ' + next + ' ».');
-            }
-            renderOrdersPage(container, state, handlers);
-          });
+        if (!item) {
+          btn.disabled = false;
+          return;
         }
+        var next = getNextStatus(item.status);
+        if (!next) {
+          btn.disabled = false;
+          return;
+        }
+        var prsId = item.prescription_id || (src === 'prescriptions' ? oid : '');
+        var shouldDecrement = next === 'Prête' || next === 'Prête en magasin' || next === 'Livrée';
+        var stockPromise =
+          shouldDecrement && typeof fb.decrementStockForPrescription === 'function'
+            ? fb.decrementStockForPrescription(item, next === 'Livrée' ? 'livraison' : 'commande', item.store_id)
+            : Promise.resolve({ summary: '' });
+
+        stockPromise.then(function (stockRes) {
+          var pMain =
+            src === 'prescriptions'
+              ? Promise.resolve()
+              : fb.localDb.update(fb.COLLECTIONS.ORDERS, oid, {
+                  status: next,
+                  stock_decremented: Boolean(item.stock_decremented || shouldDecrement)
+                });
+          var pWf =
+            prsId && typeof fb.updatePrescriptionWorkflow === 'function'
+              ? fb.updatePrescriptionWorkflow(prsId, 'commande', {
+                  status: next,
+                  stockDecremented: Boolean(item.stock_decremented || shouldDecrement)
+                })
+              : Promise.resolve();
+          var pWfLiv =
+            prsId && next === 'Livrée' && typeof fb.updatePrescriptionWorkflow === 'function'
+              ? fb.updatePrescriptionWorkflow(prsId, 'livraison', {
+                  status: 'Livrée',
+                  qualityChecked: true,
+                  confirmedDeliveredAt: new Date().toISOString()
+                })
+              : Promise.resolve();
+
+          return Promise.all([pMain, pWf, pWfLiv]).then(function () {
+            if (handlers && handlers.onNotify) {
+              var msg = 'Commande ' + item.ref + ' passée au statut « ' + next + ' ».';
+              if (stockRes && stockRes.summary && !stockRes.alreadyDecremented) {
+                msg += ' ' + stockRes.summary;
+              }
+              handlers.onNotify(msg);
+            }
+            renderOrdersPage(container, state, handlers);
+          });
+        });
       });
     });
 
