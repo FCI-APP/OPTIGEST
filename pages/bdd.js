@@ -451,12 +451,12 @@
           '</div>' +
           '<div class="modal-card__body" style="display:grid;gap:12px;">' +
           '<p style="margin:0;font-size:13.5px;line-height:1.5;">' +
-          'Vous allez supprimer <strong>toutes les données archivées</strong> (Prescriptions, Archives &amp; BDD, Commandes, Produits et stock, Livraisons, Paiements, Clients, Comptabilité et Rappels) pour <strong>' +
+          'Vous allez vider <strong>toutes les feuilles en parallèle</strong> (Prescriptions, Clients, Commandes, Produits et stock, Livraisons, Paiements, Comptabilité, Rappels WhatsApp &amp; SMS, Agent Opticien IA et Archives &amp; BDD) ainsi que <strong>le compteur de badges de toutes les feuilles</strong> pour <strong>' +
           escapeHtml(activeStore.name) +
           '</strong> afin de repartir à zéro (PC et téléphone synchronisés).' +
           '</p>' +
           '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
-          'Vos réglages locaux (clé API Gemini et numéros expéditeurs) restent conservés.' +
+          'C’est le seul bouton qui vide toutes les feuilles et tous leurs compteurs en une seule action. Vos réglages locaux (clé API Gemini et numéros expéditeurs) restent conservés.' +
           '</p>' +
           '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">' +
           '<button type="button" class="btn btn--secondary" id="bdd-clear-cancel">Annuler</button>' +
@@ -602,6 +602,7 @@
     if (clearConfirmBtn) {
       clearConfirmBtn.addEventListener('click', function () {
         var fb = window.OPTIGEST_FIREBASE;
+        var pages = window.OPTIGEST_PAGES || {};
         localState.confirmClearAllOpen = false;
         localState.dateStart = '';
         localState.dateEnd = '';
@@ -610,16 +611,26 @@
         localState.selectedRecordId = '';
         localState.lastSubscribedKey = '';
 
+        // Vider également le brouillon Prescriptions et l'historique Agent IA en parallèle
+        if (typeof pages.clearPrescriptionsForm === 'function') {
+          pages.clearPrescriptionsForm();
+        }
+        if (typeof pages.clearAiAgentSheet === 'function') {
+          pages.clearAiAgentSheet(state.storeId);
+        }
+
         var doNotify = function () {
           localState.feedbackType = 'success';
           localState.feedbackText =
-            'Toutes les données archivées de « ' + activeStore.name + ' » ont été vidées. Vous repartez à zéro.';
+            'Toutes les feuilles et tous les compteurs de badges de « ' +
+            activeStore.name +
+            ' » ont été vidés en parallèle. Vous repartez à zéro.';
           if (typeof window.OPTIGEST_REFRESH_SIDEBAR_BADGES === 'function') {
             window.OPTIGEST_REFRESH_SIDEBAR_BADGES();
           }
           renderBddPage(container, state, handlers);
           if (handlers && handlers.onNotify) {
-            handlers.onNotify('BDD et archives vidées — prêt pour de nouvelles saisies à zéro.');
+            handlers.onNotify('Toutes les feuilles, la BDD et tous les compteurs de badges ont été vidés.');
           }
         };
 

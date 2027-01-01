@@ -1431,9 +1431,6 @@
     if (window.OPTIGEST_ARCHIVE && typeof window.OPTIGEST_ARCHIVE.clearStoreArchives === 'function') {
       window.OPTIGEST_ARCHIVE.clearStoreArchives(targetStore);
     }
-    if (window.OPTIGEST_COMM && typeof window.OPTIGEST_COMM.resetAiAgentBadgeDismissals === 'function') {
-      window.OPTIGEST_COMM.resetAiAgentBadgeDismissals(targetStore);
-    }
 
     return clearStoreCollections(targetStore, SYNCED_COLLECTIONS);
   }

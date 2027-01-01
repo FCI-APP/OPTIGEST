@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20270101-49';
+      var ver = getLoadedAppVersion() || '20270101-50';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker
@@ -885,13 +885,11 @@
           },
           dashboard: {
             label: 'Analyse & Pilotage',
-            collections: [
-              fb ? fb.COLLECTIONS.ORDERS : 'orders',
-              fb ? fb.COLLECTIONS.PAYMENTS : 'payments',
-              fb ? fb.COLLECTIONS.DELIVERIES : 'deliveries',
-              fb ? fb.COLLECTIONS.PRODUCTS : 'products'
-            ],
-            description: 'Vous allez vider les données opérationnelles (commandes, paiements, livraisons, stock) du tableau de bord'
+            description: 'Vous allez réinitialiser les filtres et la période d’affichage du tableau de bord (sans supprimer les données ni les compteurs des autres feuilles)',
+            onConfirm: function () {
+              state.chartPeriod = '7j';
+              state.orderStatusFilter = 'Tous';
+            }
           },
           reminders: {
             label: 'Rappels WhatsApp & SMS',
@@ -900,7 +898,7 @@
           },
           'ai-agent': {
             label: 'Agent Opticien IA',
-            description: 'Vous allez effacer la conversation en cours et tout l’historique IA de cette feuille',
+            description: 'Vous allez effacer la conversation en cours et tout l’historique IA de cette feuille (les compteurs globaux restent synchronisés jusqu’au vidage via Archives & BDD)',
             onConfirm: function () {
               if (pages.clearAiAgentSheet) {
                 pages.clearAiAgentSheet(state.storeId);
