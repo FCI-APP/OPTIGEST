@@ -298,8 +298,358 @@
     selectedPrescriptionId: '',
     feedback: null, // { type: 'error' | 'success', message: string }
     confirmDeleteOpen: false,
+    activeDemoIndex: -1,
+    nextDemoCursor: 0,
     form: null
   };
+
+  var DEMO_PRESCRIPTION_PROFILES = [
+    {
+      shortLabel: '1 · Progressif',
+      summary: 'Progressif · Essilor Varilux · Organique 1.67',
+      deliveryDays: 5,
+      data: {
+        last_name: 'Benali',
+        first_name: 'Salma',
+        address: '24, Rue Oued Ziz, Agdal, Rabat',
+        phone: '06 61 45 78 90',
+        email: 'salma.benali@exemple.ma',
+        insurance: 'CNOPS',
+
+        old_equipment: 'Lunettes',
+        old_correction: 'OD -1.25 (-0.50) 90° / OG -1.00 (-0.25) 85°',
+        activities: ['Écrans', 'Conduite', 'Lecture'],
+
+        prescriber_name: 'Dr. M. Benjelloun',
+        prescriber_type: 'Ophtalmologiste',
+        od_sphere: '-1.50',
+        od_cylinder: '-0.50',
+        od_axis: '90',
+        od_addition: '1.25',
+        od_prism: '',
+        od_prism_base: 'Aucune',
+        og_sphere: '-1.25',
+        og_cylinder: '-0.25',
+        og_axis: '85',
+        og_addition: '1.25',
+        og_prism: '',
+        og_prism_base: 'Aucune',
+
+        ep_far_od: '31.5',
+        ep_far_og: '31.0',
+        ep_near_od: '29.5',
+        ep_near_og: '29.0',
+        height_od: '19.0',
+        height_og: '19.0',
+        vertex_distance: '12.0',
+        pantoscopic_angle: '8',
+        frame_wrap_angle: '5',
+
+        lens_type: 'Progressif',
+        lens_material: 'Organique 1.67',
+        lens_treatments: ['Antireflet', 'Anti-lumière bleue', 'Hydrophobe / Oléophobe'],
+        lens_brand: 'Essilor',
+        lens_range: 'Varilux',
+
+        frame_origin: 'Monture magasin',
+        frame_category: 'Classiques',
+        frame_brand: 'Ray-Ban',
+        frame_model_ref: 'RB5154',
+        frame_color_code: 'Noir',
+        frame_material: 'Combinée (Acétate/Métal)',
+        frame_mount_type: 'Cerclé',
+        frame_calibre: '51',
+        frame_bridge: '21',
+        frame_temple: '145',
+
+        price_frame: '1450',
+        price_lens_od: '950',
+        price_lens_og: '950',
+        discount_value: '10',
+        discount_type: '%',
+        insurance_coverage: '800',
+        advance_paid: '1000',
+        order_status: 'Commandée au laboratoire',
+        signature_agreed: true
+      }
+    },
+    {
+      shortLabel: '2 · Forte myopie',
+      summary: 'Unifocal loin · Zeiss SmartLife · Organique 1.74',
+      deliveryDays: 4,
+      data: {
+        last_name: 'El Idrissi',
+        first_name: 'Youssef',
+        address: '112, Bd d’Anfa, Maârif, Casablanca',
+        phone: '06 62 18 34 55',
+        email: 'y.elidrissi@exemple.ma',
+        insurance: 'CNSS',
+
+        old_equipment: 'Lunettes + Lentilles',
+        old_correction: 'OD -4.75 (-1.00) 175° / OG -5.25 (-1.25) 10°',
+        activities: ['Écrans', 'Conduite', 'Conduite de nuit'],
+
+        prescriber_name: 'Dr. K. Alaoui',
+        prescriber_type: 'Ophtalmologiste',
+        od_sphere: '-5.25',
+        od_cylinder: '-1.00',
+        od_axis: '175',
+        od_addition: '',
+        od_prism: '',
+        od_prism_base: 'Aucune',
+        og_sphere: '-5.75',
+        og_cylinder: '-1.25',
+        og_axis: '10',
+        og_addition: '',
+        og_prism: '',
+        og_prism_base: 'Aucune',
+
+        ep_far_od: '33.0',
+        ep_far_og: '32.5',
+        ep_near_od: '31.0',
+        ep_near_og: '30.5',
+        height_od: '21.5',
+        height_og: '21.5',
+        vertex_distance: '12.5',
+        pantoscopic_angle: '9',
+        frame_wrap_angle: '4',
+
+        lens_type: 'Unifocal loin',
+        lens_material: 'Organique 1.74',
+        lens_treatments: ['Antireflet', 'Anti-rayures', 'Hydrophobe / Oléophobe'],
+        lens_brand: 'Zeiss',
+        lens_range: 'SmartLife',
+
+        frame_origin: 'Monture magasin',
+        frame_category: 'Luxe et couture',
+        frame_brand: 'Hugo Boss',
+        frame_model_ref: 'BOSS-1345',
+        frame_color_code: 'Dégradé Bleu marine → Ciel',
+        frame_material: 'Titane',
+        frame_mount_type: 'Demi-cerclé (Nylor)',
+        frame_calibre: '53',
+        frame_bridge: '18',
+        frame_temple: '145',
+
+        price_frame: '1890',
+        price_lens_od: '1150',
+        price_lens_og: '1150',
+        discount_value: '200',
+        discount_type: 'MAD',
+        insurance_coverage: '1200',
+        advance_paid: '1500',
+        order_status: 'En cours de montage',
+        signature_agreed: true
+      }
+    },
+    {
+      shortLabel: '3 · Enfant myopie',
+      summary: 'Freination myopie · Hoya MiYOSMART · Polycarbonate',
+      deliveryDays: 3,
+      data: {
+        last_name: 'Mansouri',
+        first_name: 'Kenza',
+        address: 'Rés. Les Jardins, Guéliz, Marrakech',
+        phone: '06 68 72 91 04',
+        email: 'parent.mansouri@exemple.ma',
+        insurance: 'Wafa Assurance',
+
+        old_equipment: 'Premier équipement',
+        old_correction: 'Premier équipement scolaire',
+        activities: ['Lecture', 'Écrans', 'Sport'],
+
+        prescriber_name: 'Dr. N. Chraibi',
+        prescriber_type: 'Ophtalmologiste',
+        od_sphere: '-2.00',
+        od_cylinder: '-0.50',
+        od_axis: '180',
+        od_addition: '',
+        od_prism: '',
+        od_prism_base: 'Aucune',
+        og_sphere: '-2.25',
+        og_cylinder: '-0.25',
+        og_axis: '5',
+        og_addition: '',
+        og_prism: '',
+        og_prism_base: 'Aucune',
+
+        ep_far_od: '27.5',
+        ep_far_og: '27.5',
+        ep_near_od: '26.0',
+        ep_near_og: '26.0',
+        height_od: '17.5',
+        height_og: '17.5',
+        vertex_distance: '11.5',
+        pantoscopic_angle: '7',
+        frame_wrap_angle: '4',
+
+        lens_type: 'Freination myopie',
+        lens_material: 'Polycarbonate',
+        lens_treatments: ['Antireflet', 'Anti-rayures', 'Hydrophobe / Oléophobe'],
+        lens_brand: 'Hoya',
+        lens_range: 'MiYOSMART',
+
+        frame_origin: 'Monture magasin',
+        frame_category: 'Créateurs',
+        frame_brand: 'Etnia Barcelona',
+        frame_model_ref: 'KIDS-402',
+        frame_color_code: 'Dégradé Bordeaux → Rose',
+        frame_material: 'Acétate',
+        frame_mount_type: 'Cerclé',
+        frame_calibre: '46',
+        frame_bridge: '16',
+        frame_temple: '130',
+
+        price_frame: '790',
+        price_lens_od: '1250',
+        price_lens_og: '1250',
+        discount_value: '5',
+        discount_type: '%',
+        insurance_coverage: '1500',
+        advance_paid: '800',
+        order_status: 'Prête en magasin',
+        signature_agreed: true
+      }
+    },
+    {
+      shortLabel: '4 · Bureau',
+      summary: 'Dégressif / Bureau · Rodenstock B.I.G. EXACT · 1.6',
+      deliveryDays: 6,
+      data: {
+        last_name: 'Berrada',
+        first_name: 'Hassan',
+        address: '8, Avenue Mohammed VI, Tanger',
+        phone: '06 61 90 12 48',
+        email: 'h.berrada@exemple.ma',
+        insurance: 'AXA Assurance',
+
+        old_equipment: 'Lunettes',
+        old_correction: 'OD +1.00 / OG +1.25 (Add 1.75)',
+        activities: ['Écrans', 'Lecture'],
+
+        prescriber_name: 'Dr. A. Tazi',
+        prescriber_type: 'Optométriste',
+        od_sphere: '+1.25',
+        od_cylinder: '-0.25',
+        od_axis: '45',
+        od_addition: '2.00',
+        od_prism: '',
+        od_prism_base: 'Aucune',
+        og_sphere: '+1.50',
+        og_cylinder: '-0.50',
+        og_axis: '135',
+        og_addition: '2.00',
+        og_prism: '',
+        og_prism_base: 'Aucune',
+
+        ep_far_od: '32.5',
+        ep_far_og: '32.0',
+        ep_near_od: '30.0',
+        ep_near_og: '29.5',
+        height_od: '20.0',
+        height_og: '20.0',
+        vertex_distance: '12.0',
+        pantoscopic_angle: '10',
+        frame_wrap_angle: '6',
+
+        lens_type: 'Dégressif / Bureau',
+        lens_material: 'Organique 1.6',
+        lens_treatments: ['Antireflet', 'Anti-lumière bleue'],
+        lens_brand: 'Rodenstock',
+        lens_range: 'B.I.G. EXACT',
+
+        frame_origin: 'Monture magasin',
+        frame_category: 'Créateurs',
+        frame_brand: 'Lunor',
+        frame_model_ref: 'A5-234',
+        frame_color_code: 'Écaille (Tortoise) foncée',
+        frame_material: 'Acétate',
+        frame_mount_type: 'Cerclé',
+        frame_calibre: '49',
+        frame_bridge: '20',
+        frame_temple: '145',
+
+        price_frame: '2200',
+        price_lens_od: '820',
+        price_lens_og: '820',
+        discount_value: '150',
+        discount_type: 'MAD',
+        insurance_coverage: '1000',
+        advance_paid: '1200',
+        order_status: 'En attente',
+        signature_agreed: false
+      }
+    },
+    {
+      shortLabel: '5 · Solaire vue',
+      summary: 'Solaire à la vue polarisé · Zeiss DriveSafe · 1.6',
+      deliveryDays: 2,
+      data: {
+        last_name: 'Chraibi',
+        first_name: 'Nadia',
+        address: '45, Rue Ibn Sina, Ville Nouvelle, Fès',
+        phone: '06 64 33 56 19',
+        email: 'nadia.chraibi@exemple.ma',
+        insurance: 'RMA',
+
+        old_equipment: 'Lunettes',
+        old_correction: 'OD -0.75 / OG -1.00',
+        activities: ['Plein air', 'Conduite', 'Sport'],
+
+        prescriber_name: 'Dr. S. Lahlou',
+        prescriber_type: 'Ophtalmologiste',
+        od_sphere: '-1.00',
+        od_cylinder: '-0.25',
+        od_axis: '110',
+        od_addition: '',
+        od_prism: '',
+        od_prism_base: 'Aucune',
+        og_sphere: '-1.25',
+        og_cylinder: '-0.50',
+        og_axis: '70',
+        og_addition: '',
+        og_prism: '',
+        og_prism_base: 'Aucune',
+
+        ep_far_od: '30.5',
+        ep_far_og: '30.0',
+        ep_near_od: '28.5',
+        ep_near_og: '28.0',
+        height_od: '22.0',
+        height_og: '22.0',
+        vertex_distance: '13.0',
+        pantoscopic_angle: '8',
+        frame_wrap_angle: '8',
+
+        lens_type: 'Solaire à la vue',
+        lens_material: 'Organique 1.6',
+        lens_treatments: ['Polarisé', 'Teinté solaire', 'Antireflet', 'Hydrophobe / Oléophobe'],
+        lens_brand: 'Zeiss',
+        lens_range: 'DriveSafe',
+
+        frame_origin: 'Monture magasin',
+        frame_category: 'Sport et solaire',
+        frame_brand: 'Maui Jim',
+        frame_model_ref: 'MJ-808',
+        frame_color_code: 'Dégradé Écaille → Miel',
+        frame_material: 'Injecté',
+        frame_mount_type: 'Cerclé',
+        frame_calibre: '55',
+        frame_bridge: '18',
+        frame_temple: '140',
+
+        price_frame: '1650',
+        price_lens_od: '780',
+        price_lens_og: '780',
+        discount_value: '10',
+        discount_type: '%',
+        insurance_coverage: '889',
+        advance_paid: '2000',
+        order_status: 'Livrée',
+        signature_agreed: true
+      }
+    }
+  ];
 
   function loadDraftFromStorage() {
     try {
@@ -881,6 +1231,25 @@
       '</div>' +
       '<div class="prs-zone__actions">' +
       '<button type="button" class="btn btn--primary" id="prs-btn-archive">Archiver</button>' +
+      '</div>' +
+      '<div class="prs-demo-picker" aria-label="Exemples de démonstration Prescriptions">' +
+      '<span class="prs-demo-picker__label">Exemples Démo (5 profils variés) :</span>' +
+      '<div class="prs-demo-picker__list">' +
+      DEMO_PRESCRIPTION_PROFILES.map(function (prof, idx) {
+        var isActive = localState.activeDemoIndex === idx;
+        return (
+          '<button type="button" class="prs-demo-pill' +
+          (isActive ? ' prs-demo-pill--active' : '') +
+          '" data-prs-demo-idx="' +
+          idx +
+          '" title="' +
+          escapeHtml(prof.data.first_name + ' ' + prof.data.last_name + ' — ' + prof.summary) +
+          '">' +
+          escapeHtml(prof.shortLabel) +
+          '</button>'
+        );
+      }).join('') +
+      '</div>' +
       '</div>' +
       '</div>' +
       '<div class="prs-zone">' +
@@ -1641,6 +2010,18 @@
       fb.localDb.saveAll(fb.COLLECTIONS.REMINDERS, [newReminder].concat(existingReminders));
     }
 
+    // ZONE 1 : EXEMPLES DÉMO (1 À 5)
+    var demoPillBtns = container.querySelectorAll('[data-prs-demo-idx]');
+    for (var dpi = 0; dpi < demoPillBtns.length; dpi++) {
+      demoPillBtns[dpi].addEventListener('click', function () {
+        var idx = parseInt(this.getAttribute('data-prs-demo-idx'), 10);
+        if (!isNaN(idx)) {
+          fillPrescriptionsDemo(idx);
+          renderPrescriptionsPage(container, state, handlers);
+        }
+      });
+    }
+
     // ZONE 1 : ARCHIVER
     var archiveBtn = document.getElementById('prs-btn-archive');
     if (archiveBtn) {
@@ -1670,6 +2051,7 @@
         syncFirestoreRecord('create', fb.COLLECTIONS.PRESCRIPTIONS, newId, payload);
 
         localState.loadedId = null;
+        localState.activeDemoIndex = -1;
         localState.selectedClientKey = '';
         localState.selectedPrescriptionId = '';
         localState.form = createEmptyForm(false);
@@ -1704,6 +2086,7 @@
           return;
         }
         localState.loadedId = found.id;
+        localState.activeDemoIndex = -1;
         localState.form = mapPrescriptionToForm(found, clients);
         saveDraftToStorage();
         setFeedback(
@@ -1962,6 +2345,7 @@
 
   function clearPrescriptionsForm() {
     localState.loadedId = null;
+    localState.activeDemoIndex = -1;
     localState.form = createEmptyForm(false);
     clearDraftFromStorage();
     localState.feedback = {
@@ -1979,10 +2363,21 @@
     };
   }
 
-  function fillPrescriptionsDemo() {
+  function fillPrescriptionsDemo(indexArg) {
+    var total = DEMO_PRESCRIPTION_PROFILES.length;
+    var idx;
+    if (typeof indexArg === 'number' && !isNaN(indexArg) && indexArg >= 0 && indexArg < total) {
+      idx = Math.floor(indexArg);
+    } else {
+      idx = localState.nextDemoCursor % total;
+    }
+    localState.nextDemoCursor = (idx + 1) % total;
+    localState.activeDemoIndex = idx;
+
+    var profile = DEMO_PRESCRIPTION_PROFILES[idx];
     var today = todayYmd();
     var delivery = new Date();
-    delivery.setDate(delivery.getDate() + 5);
+    delivery.setDate(delivery.getDate() + (profile.deliveryDays || 5));
     var deliveryYmd =
       delivery.getFullYear() +
       '-' +
@@ -1990,80 +2385,52 @@
       '-' +
       String(delivery.getDate()).padStart(2, '0');
 
-    localState.loadedId = null;
-    localState.form = Object.assign(createEmptyForm(true), {
-      last_name: 'Benali',
-      first_name: 'Salma',
-      address: '24, Rue Oued Ziz, Agdal, Rabat',
-      phone: '06 61 45 78 90',
-      email: 'salma.benali@exemple.ma',
-      insurance: 'CNOPS',
+    var clonedData = Object.assign({}, profile.data, {
+      activities: Array.isArray(profile.data.activities) ? profile.data.activities.slice() : [],
+      lens_treatments: Array.isArray(profile.data.lens_treatments) ? profile.data.lens_treatments.slice() : [],
       visit_date: today,
-
-      old_equipment: 'Lunettes',
-      old_correction: 'OD -1.25 (-0.50) 90° / OG -1.00 (-0.25) 85°',
-      activities: ['Écrans', 'Conduite', 'Lecture'],
-
-      prescriber_name: 'Dr. M. Benjelloun',
-      prescriber_type: 'Ophtalmologiste',
       prescription_date: today,
-      od_sphere: '-1.50',
-      od_cylinder: '-0.50',
-      od_axis: '90',
-      od_addition: '1.25',
-      od_prism: '',
-      od_prism_base: 'Aucune',
-      og_sphere: '-1.25',
-      og_cylinder: '-0.25',
-      og_axis: '85',
-      og_addition: '1.25',
-      og_prism: '',
-      og_prism_base: 'Aucune',
-
-      ep_far_od: '31.5',
-      ep_far_og: '31.0',
-      ep_near_od: '29.5',
-      ep_near_og: '29.0',
-      height_od: '19.0',
-      height_og: '19.0',
-      vertex_distance: '12.0',
-      pantoscopic_angle: '8',
-      frame_wrap_angle: '5',
-
-      lens_type: 'Progressif',
-      lens_material: 'Organique 1.67',
-      lens_treatments: ['Antireflet', 'Anti-lumière bleue', 'Hydrophobe / Oléophobe'],
-      lens_brand: 'Essilor',
-      lens_range: 'Varilux',
-
-      frame_origin: 'Monture magasin',
-      frame_category: 'Classiques',
-      frame_brand: 'Ray-Ban',
-      frame_model_ref: 'RB5154',
-      frame_color_code: '2000 Noir',
-      frame_material: 'Combinée (Acétate/Métal)',
-      frame_mount_type: 'Cerclé',
-      frame_calibre: '51',
-      frame_bridge: '21',
-      frame_temple: '145',
-
-      price_frame: '1450',
-      price_lens_od: '950',
-      price_lens_og: '950',
-      discount_value: '10',
-      discount_type: '%',
-      insurance_coverage: '800',
-      advance_paid: '1000',
       order_date: today,
-      estimated_delivery_date: deliveryYmd,
-      order_status: 'Commandée au laboratoire',
-      signature_agreed: true
+      estimated_delivery_date: deliveryYmd
     });
+
+    localState.loadedId = null;
+    localState.form = Object.assign(createEmptyForm(true), clonedData);
     saveDraftToStorage();
+
+    var clientName = buildFullName(profile.data.first_name, profile.data.last_name);
     localState.feedback = {
       type: 'success',
-      message: 'Dossier de démonstration chargé dans la feuille Prescriptions.'
+      message:
+        'Démo ' +
+        (idx + 1) +
+        '/' +
+        total +
+        ' chargée : ' +
+        clientName +
+        ' (' +
+        profile.summary +
+        '). Cliquez à nouveau sur « Démo » ou choisissez un profil (1 à 5) pour changer d’exemple.'
     };
+
+    return {
+      index: idx,
+      total: total,
+      clientName: clientName,
+      summary: profile.summary,
+      shortLabel: profile.shortLabel
+    };
+  }
+
+  function getPrescriptionsDemoProfiles() {
+    return DEMO_PRESCRIPTION_PROFILES.map(function (p, i) {
+      return {
+        index: i,
+        shortLabel: p.shortLabel,
+        summary: p.summary,
+        clientName: buildFullName(p.data.first_name, p.data.last_name)
+      };
+    });
   }
 
   window.OPTIGEST_PAGES = window.OPTIGEST_PAGES || {};
@@ -2071,4 +2438,5 @@
   window.OPTIGEST_PAGES.clearPrescriptionsForm = clearPrescriptionsForm;
   window.OPTIGEST_PAGES.getPrescriptionsInvoiceData = getPrescriptionsInvoiceData;
   window.OPTIGEST_PAGES.fillPrescriptionsDemo = fillPrescriptionsDemo;
+  window.OPTIGEST_PAGES.getPrescriptionsDemoProfiles = getPrescriptionsDemoProfiles;
 })();

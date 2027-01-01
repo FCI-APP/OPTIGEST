@@ -1,7 +1,7 @@
 {
-  "version": "20270101-47",
-  "app_version": "20270101-47",
-  "updated_at": "2027-01-01T16:00:00Z",
+  "version": "20270101-48",
+  "app_version": "20270101-48",
+  "updated_at": "2027-01-01T16:15:00Z",
   "sync_mode": "firestore-realtime-onSnapshot",
   "archive_mode": "firestore-text-json-and-github-actions-tokenless",
   "archive_path_template": "archives/{storeId}/{YYYY}/{MM}/{DD}/{module}_{recordId}",

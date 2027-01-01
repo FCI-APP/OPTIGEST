@@ -678,7 +678,7 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20270101-47';
+      var ver = getLoadedAppVersion() || '20270101-48';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
 
       navigator.serviceWorker
@@ -723,15 +723,20 @@
 
     if (elements.topbarDemoBtn) {
       elements.topbarDemoBtn.addEventListener('click', function () {
+        var demoInfo = null;
         if (pages.fillPrescriptionsDemo) {
-          pages.fillPrescriptionsDemo();
+          demoInfo = pages.fillPrescriptionsDemo();
         }
         if (state.activeModuleId !== 'prescriptions') {
           navigateTo('prescriptions');
         } else {
           renderMainView();
         }
-        showToast('Dossier de démonstration chargé.');
+        if (demoInfo) {
+          showToast('Démo ' + (demoInfo.index + 1) + '/' + demoInfo.total + ' : ' + demoInfo.clientName + ' (' + demoInfo.summary + ')');
+        } else {
+          showToast('Dossier de démonstration chargé.');
+        }
       });
     }
 
