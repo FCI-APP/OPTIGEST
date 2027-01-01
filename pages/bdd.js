@@ -1,12 +1,8 @@
 /* ==========================================================================
    OPTIGEST v3.0 — Archives & BDD
-   - Archives 100 % TEXTE (JSON uniquement, aucun PDF ni image) dans Firestore :
-       archives/{storeId}/{YYYY}/{MM}/{DD}/{module}_{recordId}
-   - Synchronisation automatisée côté serveur vers FCI-APP/OPTIGEST-Archives
-     via GitHub Actions (GITHUB_TOKEN, zéro PAT côté client/mobile).
-   - Bouton local "Télécharger l'archive du jour (JSON)" + fichiers par module
-     ({storeId}/{YYYY}/{MM}/{DD}/{module}.json).
-   - Base complète des fiches Prescriptions (7 sections) & remise à zéro BDD.
+   Base de données complète de toutes les fiches archivées depuis Prescriptions
+   (toutes les 7 sections conservées intégralement, sans perte de données).
+   Filtres par période (date début / date fin) et par Nom & Prénom du client.
    ========================================================================== */
 
 (function () {
@@ -21,9 +17,12 @@
     archiveDay: '',
     archiveModule: 'ALL',
     lastSubscribedKey: '',
-    feedbackType: '',
-    feedbackText: '',
-    confirmClearAllOpen: false
+    ghConfigOpen: false,
+    ghSyncBusy: false,
+    ghFeedbackType: '',
+    ghFeedbackText: '',
+    confirmClearAllOpen: false,
+    confirmClearGitHubOpen: false
   };
 
   function escapeHtml(str) {
@@ -59,13 +58,7 @@
       'Add ' + (p[side + '_addition'] || '—')
     ];
     if (p[side + '_prism']) {
-      parts.push(
-        'Prisme ' +
-          p[side + '_prism'] +
-          (p[side + '_prism_base'] && p[side + '_prism_base'] !== 'Aucune'
-            ? ' (' + p[side + '_prism_base'] + ')'
-            : '')
-      );
+      parts.push('Prisme ' + p[side + '_prism'] + (p[side + '_prism_base'] && p[side + '_prism_base'] !== 'Aucune' ? ' (' + p[side + '_prism_base'] + ')' : ''));
     }
     return parts.join(' · ');
   }
@@ -75,9 +68,9 @@
     var activitiesStr = Array.isArray(p.activities) && p.activities.length ? p.activities.join(', ') : '—';
     var treatmentsStr = Array.isArray(p.lens_treatments) && p.lens_treatments.length ? p.lens_treatments.join(', ') : '—';
     var dimsStr = [p.frame_calibre, p.frame_bridge, p.frame_temple].filter(Boolean).join(' / ') || '—';
-    var sigHtml = p.signature_present || p.signature_agreed
-      ? '<span>Bon pour accord validé (archive 100 % texte)</span>'
-      : '<span>—</span>';
+    var sigHtml = p.signature_data
+      ? '<img src="' + p.signature_data + '" alt="Signature client" style="max-width:240px;max-height:80px;border:1px solid #CBD5E1;border-radius:6px;background:#fff;">'
+      : '<span>' + (p.signature_agreed ? 'Bon pour accord coché' : '—') + '</span>';
 
     return (
       '<article class="panel-card" id="bdd-full-detail" style="margin-top:18px;">' +
@@ -166,7 +159,7 @@
       '<div><span class="shell-card__meta-label">Rappels journalisés</span><strong>' +
       escapeHtml(String(Array.isArray(p.remindersLog) ? p.remindersLog.length : 0) + ' envoi(s)') +
       '</strong></div>' +
-      '<div><span class="shell-card__meta-label">Validation client</span>' + sigHtml + '</div>' +
+      '<div><span class="shell-card__meta-label">Signature client</span>' + sigHtml + '</div>' +
       '</div></div>' +
       '</div>' +
       '</article>'
@@ -194,25 +187,17 @@
       if (localState.dateEnd && ymd && ymd > localState.dateEnd) return false;
       if (cf && !cf.matchesRecord(p, localState.selectedClientKey, localState.selectedDateYmd)) return false;
       if (combinedQuery) {
-        var hay = [p.client_name, p.phone, p.prescriber_name, p.frame_brand, p.lens_brand, p.order_status]
-          .join(' ')
-          .toLowerCase();
+        var hay = [p.client_name, p.phone, p.prescriber_name, p.frame_brand, p.lens_brand, p.order_status].join(' ').toLowerCase();
         if (hay.indexOf(combinedQuery) === -1) return false;
       }
       return true;
     });
 
-    var totalTtcSum = filtered.reduce(function (s, p) {
-      return s + Number(p.total_ttc || 0);
-    }, 0);
-    var totalBalanceSum = filtered.reduce(function (s, p) {
-      return s + Number(p.balance_due || 0);
-    }, 0);
+    var totalTtcSum = filtered.reduce(function (s, p) { return s + Number(p.total_ttc || 0); }, 0);
+    var totalBalanceSum = filtered.reduce(function (s, p) { return s + Number(p.balance_due || 0); }, 0);
 
     var selectedRecord = localState.selectedRecordId
-      ? filtered.find(function (p) {
-          return p.id === localState.selectedRecordId;
-        }) || null
+      ? filtered.find(function (p) { return p.id === localState.selectedRecordId; }) || null
       : null;
 
     var rowsHtml = '';
@@ -248,14 +233,12 @@
     if (!localState.archiveDay) {
       localState.archiveDay = arch ? arch.formatTodayYmd() : new Date().toISOString().slice(0, 10);
     }
-    var dayParts = arch
-      ? arch.parseYmdParts(localState.archiveDay)
-      : {
-          yyyy: localState.archiveDay.slice(0, 4),
-          mm: localState.archiveDay.slice(5, 7),
-          dd: localState.archiveDay.slice(8, 10),
-          ymd: localState.archiveDay
-        };
+    var dayParts = arch ? arch.parseYmdParts(localState.archiveDay) : {
+      yyyy: localState.archiveDay.slice(0, 4),
+      mm: localState.archiveDay.slice(5, 7),
+      dd: localState.archiveDay.slice(8, 10),
+      ymd: localState.archiveDay
+    };
 
     if (arch && typeof arch.subscribeDayArchives === 'function') {
       var subKey = concreteStoreId + '/' + dayParts.ymd;
@@ -281,27 +264,52 @@
       }
     });
 
+    var ghCfg = arch && arch.loadGitHubConfig ? arch.loadGitHubConfig() : {
+      repo: 'FCI-APP/OPTIGEST-Archives',
+      branch: 'main',
+      folder: 'archives',
+      autoPush: true,
+      token: '',
+      rememberLocal: false
+    };
+    var ghLog = arch && arch.readGitHubSyncLog ? arch.readGitHubSyncLog() : {};
+    var ghRuntime = arch && arch.getGitHubRuntimeState ? arch.getGitHubRuntimeState() : {};
+    var hasGhToken = Boolean(ghCfg.token);
+    var ghFolderPrefix = ghCfg.folder ? ghCfg.folder + '/' : '';
+    var ghRepoTreeUrl =
+      'https://github.com/' +
+      ghCfg.repo +
+      '/tree/' +
+      encodeURIComponent(ghCfg.branch || 'main') +
+      '/' +
+      (ghCfg.folder || 'archives');
+
     var moduleExportButtonsHtml = (arch ? arch.ARCHIVE_MODULES : ['prescriptions', 'orders', 'inventory', 'deliveries', 'payments'])
       .map(function (mod) {
         var cnt = moduleCounts[mod] || 0;
-        var relPath = concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd + '/' + mod + '.json';
+        var ghFilePath = arch
+          ? arch.buildGitHubFilePath(concreteStoreId, dayParts, mod, ghCfg.folder)
+          : ghFolderPrefix + concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd + '/' + mod + '.json';
+        var isSyncedGh = Boolean(ghLog[ghFilePath] && ghLog[ghFilePath].status === 'synced');
         return (
           '<button type="button" class="btn btn--secondary btn--sm" data-archive-export-mod="' +
           escapeHtml(mod) +
-          '" title="Télécharger ' +
-          escapeHtml(relPath) +
+          '" title="Exporter ' +
+          escapeHtml(ghFilePath) +
           '">' +
           escapeHtml(mod + '.json') +
           ' (' +
           cnt +
-          ')</button>'
+          ')' +
+          (isSyncedGh ? ' ✓' : '') +
+          '</button>'
         );
       })
       .join('');
 
     var archiveRowsHtml =
       dayArchivesFiltered.length === 0
-        ? '<tr><td colspan="5" class="table-empty">Aucune archive JSON enregistrée pour ' +
+        ? '<tr><td colspan="6" class="table-empty">Aucune archive JSON enregistrée pour ' +
           escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
           '. Enregistrez ou modifiez une fiche dans Prescriptions, Commandes, Stock, Livraisons ou Paiements.</td></tr>'
         : dayArchivesFiltered
@@ -316,25 +324,70 @@
                 d.invoice_ref ||
                 d.sku ||
                 entry.record_id;
+              var entryGhPath = arch
+                ? arch.buildGitHubFilePath(concreteStoreId, entry.operation_date || dayParts.ymd, entry.module, ghCfg.folder)
+                : ghFolderPrefix + concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd + '/' + entry.module + '.json';
+              var logEntry = ghLog[entryGhPath];
+              var ghCellHtml = logEntry && logEntry.status === 'synced'
+                ? '<a href="' +
+                  escapeHtml(logEntry.html_url || ghRepoTreeUrl) +
+                  '" target="_blank" rel="noopener noreferrer" class="status-badge status-badge--livree" style="text-decoration:none;">GitHub ✓</a>'
+                : hasGhToken && ghCfg.autoPush
+                ? '<span class="status-badge status-badge--atelier">En attente auto</span>'
+                : '<span class="status-badge status-badge--acompte">Local / Firestore</span>';
               return (
                 '<tr>' +
                 '<td class="tabular-nums">' + escapeHtml(entry.operation_date || dayParts.ymd) + '</td>' +
                 '<td><span class="status-badge status-badge--prete">' + escapeHtml(entry.module) + '</span></td>' +
                 '<td><code style="font-size:11.5px;word-break:break-all;">' + escapeHtml(entry.archive_path || '') + '</code></td>' +
                 '<td><strong>' + escapeHtml(summary) + '</strong></td>' +
+                '<td>' + ghCellHtml + '</td>' +
                 '<td class="tabular-nums">' + escapeHtml((entry.archived_at || '').slice(11, 19) || '—') + '</td>' +
                 '</tr>'
               );
             })
             .join('');
 
-    var feedbackHtml = localState.feedbackText
+    var ghStatusBadgeHtml = hasGhToken && ghCfg.autoPush
+      ? '<span class="status-badge status-badge--livree">Auto-GitHub actif</span>'
+      : hasGhToken
+      ? '<span class="status-badge status-badge--prete">GitHub prêt (manuel)</span>'
+      : '<span class="status-badge status-badge--atelier">Jeton GitHub requis (local)</span>';
+
+    var ghFeedbackHtml = localState.ghFeedbackText
       ? '<div class="prs-feedback prs-feedback--' +
-        (localState.feedbackType === 'error' ? 'error' : 'success') +
+        (localState.ghFeedbackType === 'error' ? 'error' : 'success') +
         '" style="margin:10px 16px 0;">' +
-        '<span>' + escapeHtml(localState.feedbackText) + '</span>' +
-        '<button type="button" class="prs-feedback__close" id="bdd-feedback-close" aria-label="Fermer">&times;</button>' +
+        '<span>' + escapeHtml(localState.ghFeedbackText) + '</span>' +
+        '<button type="button" class="prs-feedback__close" id="bdd-gh-feedback-close" aria-label="Fermer">&times;</button>' +
         '</div>'
+      : '';
+
+    var ghConfigPanelHtml = localState.ghConfigOpen
+      ? '<form id="bdd-gh-config-form" style="padding:14px 16px;background:#F0F9FF;border-bottom:1px solid var(--color-border);display:grid;gap:10px;">' +
+        '<div style="font-size:12.5px;color:var(--color-text-muted);">' +
+        '<strong>Sécurité :</strong> votre jeton GitHub (PAT Fine-Grained avec droit <code>Contents: Read &amp; Write</code> sur <code>' +
+        escapeHtml(ghCfg.repo) +
+        '</code>) reste stocké <strong>uniquement dans ce navigateur</strong> et n’est jamais inclus dans le code source ni dans Firestore.' +
+        '</div>' +
+        '<div class="prs-grid prs-grid--3">' +
+        '<div class="prs-field"><label for="bdd-gh-repo">Dépôt GitHub d’archives</label><input type="text" id="bdd-gh-repo" value="' + escapeHtml(ghCfg.repo) + '" placeholder="FCI-APP/OPTIGEST-Archives" required></div>' +
+        '<div class="prs-field"><label for="bdd-gh-folder">Dossier cible GitHub</label><input type="text" id="bdd-gh-folder" value="' + escapeHtml(ghCfg.folder) + '" placeholder="archives"></div>' +
+        '<div class="prs-field"><label for="bdd-gh-branch">Branche</label><input type="text" id="bdd-gh-branch" value="' + escapeHtml(ghCfg.branch) + '" placeholder="main" required></div>' +
+        '</div>' +
+        '<div class="prs-grid prs-grid--2">' +
+        '<div class="prs-field"><label for="bdd-gh-token">Jeton GitHub (PAT Fine-Grained, stockage local uniquement)</label><input type="password" id="bdd-gh-token" value="' + escapeHtml(ghCfg.token) + '" placeholder="github_pat_..." autocomplete="off"></div>' +
+        '<div style="display:flex;flex-direction:column;justify-content:flex-end;gap:6px;">' +
+        '<label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;"><input type="checkbox" id="bdd-gh-autopush"' + (ghCfg.autoPush ? ' checked' : '') + '> Envoyer automatiquement dans GitHub à chaque archivage</label>' +
+        '<label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;"><input type="checkbox" id="bdd-gh-remember"' + (ghCfg.rememberLocal ? ' checked' : '') + '> Mémoriser le jeton sur cet appareil (localStorage)</label>' +
+        '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '<button type="submit" class="btn btn--primary btn--sm" id="bdd-gh-save-test-btn">Enregistrer &amp; Tester la connexion</button>' +
+        '<button type="button" class="btn btn--secondary btn--sm" id="bdd-gh-clear-token-btn">Effacer le jeton</button>' +
+        '<button type="button" class="btn btn--secondary btn--sm" id="bdd-gh-close-cfg-btn">Fermer</button>' +
+        '</div>' +
+        '</form>'
       : '';
 
     container.innerHTML =
@@ -344,12 +397,15 @@
       '<div class="page-title-row">' +
       '<h1 class="page-title" id="bdd-heading">Archives &amp; BDD</h1>' +
       '</div>' +
-      '<p class="page-subtitle">Archives 100 % texte hiérarchiques (<code>storeId/YYYY/MM/DD</code>) dans Cloud Firestore — <strong>' +
+      '<p class="page-subtitle">Archives 100 % texte hiérarchiques (<code>storeId/YYYY/MM/DD</code>), stockage auto GitHub &amp; base complète — <strong>' +
       escapeHtml(activeStore.name) +
       '</strong>.</p>' +
       '</div>' +
       '<div class="page-header__actions">' +
-      '<button type="button" class="btn btn--primary" id="bdd-export-day-top-btn">Télécharger l’archive du jour (JSON)</button>' +
+      '<button type="button" class="btn btn--primary" id="bdd-sync-day-gh-top-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + '>' +
+      (localState.ghSyncBusy ? 'Envoi GitHub...' : 'Synchroniser vers GitHub') +
+      '</button>' +
+      '<button type="button" class="btn btn--secondary" id="bdd-export-day-top-btn">Exporter l’archive du jour (JSON)</button>' +
       '<button type="button" class="btn btn--secondary" id="bdd-clear-all-btn" title="Vider toutes les données archivées et repartir à zéro">Vider BDD (Repartir à zéro)</button>' +
       '</div>' +
       '</div>' +
@@ -379,11 +435,13 @@
       '<div class="panel-card__header">' +
       '<div>' +
       '<h2 class="panel-card__title" id="bdd-json-archive-title">Archives 100 % Texte — Hiérarchie storeId / Année / Mois / Jour</h2>' +
-      '<p class="panel-card__subtitle">Chemin Cloud Firestore : <code>archives/' +
+      '<p class="panel-card__subtitle">Chemin Firestore : <code>archives/' +
       escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
-      '/{module}_{recordId}</code> · Sauvegarde serveur automatisée vers <code>FCI-APP/OPTIGEST-Archives</code> (<code>' +
-      escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
-      '/{module}.json</code> — zéro jeton PAT requis côté opticien).</p>' +
+      '/{module}_{recordId}</code> · Dossier GitHub (<code>' +
+      escapeHtml(ghCfg.repo) +
+      '</code>) : <code>' +
+      escapeHtml(ghFolderPrefix + concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
+      '/{module}.json</code> (zéro PDF, zéro image).</p>' +
       '</div>' +
       '<div class="clients-toolbar">' +
       '<input type="date" id="bdd-archive-day" class="clients-toolbar__search" aria-label="Jour de l’archive JSON" value="' + escapeHtml(dayParts.ymd) + '">' +
@@ -395,20 +453,29 @@
       '<option value="deliveries"' + (localState.archiveModule === 'deliveries' ? ' selected' : '') + '>deliveries</option>' +
       '<option value="payments"' + (localState.archiveModule === 'payments' ? ' selected' : '') + '>payments</option>' +
       '</select>' +
-      '<button type="button" class="btn btn--primary btn--sm" id="bdd-export-day-btn">Télécharger l’archive du jour (JSON)</button>' +
+      '<button type="button" class="btn btn--primary btn--sm" id="bdd-export-day-btn">Exporter l’archive du jour</button>' +
       '</div>' +
       '</div>' +
       '<div style="padding:10px 16px;border-bottom:1px solid var(--color-border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#EFF6FF;">' +
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '<span class="status-badge status-badge--livree">Archivage Firestore + GitHub Actions (sans PAT)</span>' +
-      '<span style="font-size:12px;color:var(--color-text-muted);">100 % texte JSON · zéro PDF · zéro image · aucun jeton GitHub à configurer sur PC ou téléphone.</span>' +
+      '<strong style="font-size:12.5px;">Stockage automatique GitHub :</strong>' +
+      ghStatusBadgeHtml +
+      '<a href="' + escapeHtml(ghRepoTreeUrl) + '" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:#0369A1;">' +
+      escapeHtml(ghCfg.repo + '/' + (ghCfg.folder || 'archives')) +
+      ' ↗</a>' +
+      (ghRuntime.lastMessage ? '<span style="font-size:11.5px;color:var(--color-text-muted);">· ' + escapeHtml(ghRuntime.lastMessage) + '</span>' : '') +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn--secondary btn--sm" id="bdd-gh-toggle-cfg-btn">' + (localState.ghConfigOpen ? 'Masquer config GitHub' : 'Configurer GitHub') + '</button>' +
+      '<button type="button" class="btn btn--primary btn--sm" id="bdd-sync-day-gh-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + '>Envoyer ce jour sur GitHub</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" id="bdd-sync-all-gh-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + '>Tout synchroniser vers GitHub</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" id="bdd-clear-github-btn"' + (localState.ghSyncBusy ? ' disabled' : '') + ' title="Supprimer les fichiers JSON d’archives de ce magasin sur GitHub">Vider les archives GitHub</button>' +
       '</div>' +
       '</div>' +
-      feedbackHtml +
+      ghConfigPanelHtml +
+      ghFeedbackHtml +
       '<div style="padding:10px 16px;border-bottom:1px solid var(--color-border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F8FAFC;">' +
-      '<span style="font-size:12px;font-weight:700;color:var(--color-text-muted);">Téléchargement local par module (<code>' +
-      escapeHtml(concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd) +
-      '/</code>) :</span>' +
+      '<span style="font-size:12px;font-weight:700;color:var(--color-text-muted);">Export direct par fichier (<code>' + escapeHtml(ghCfg.repo) + '</code>) :</span>' +
       moduleExportButtonsHtml +
       '</div>' +
       '<div class="table-wrap">' +
@@ -419,6 +486,7 @@
       '<th>Module</th>' +
       '<th>Chemin Firestore (100 % texte)</th>' +
       '<th>Libellé / Client</th>' +
+      '<th>Statut GitHub</th>' +
       '<th>Archivé à</th>' +
       '</tr>' +
       '</thead>' +
@@ -478,11 +546,37 @@
           '</strong> afin de repartir à zéro (PC et téléphone synchronisés).' +
           '</p>' +
           '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
-          'C’est le seul bouton qui vide toutes les feuilles et tous leurs compteurs en une seule action. Vos réglages locaux (clé API Gemini et numéros expéditeurs) restent conservés.' +
+          'C’est le seul bouton qui vide toutes les feuilles et tous leurs compteurs en une seule action. Vos réglages locaux (jeton GitHub Archives, clé API Gemini et numéros expéditeurs) restent conservés.' +
           '</p>' +
           '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">' +
           '<button type="button" class="btn btn--secondary" id="bdd-clear-cancel">Annuler</button>' +
           '<button type="button" class="btn btn--primary" id="bdd-clear-confirm">Oui, tout vider et repartir à zéro</button>' +
+          '</div>' +
+          '</div>' +
+          '</div>' +
+          '</div>'
+        : '') +
+      (localState.confirmClearGitHubOpen
+        ? '<div class="modal-backdrop" id="bdd-clear-gh-backdrop">' +
+          '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="bdd-clear-gh-title">' +
+          '<div class="modal-card__header">' +
+          '<h2 class="modal-card__title" id="bdd-clear-gh-title">Vider les archives sur GitHub ?</h2>' +
+          '<button type="button" class="btn btn--secondary btn--sm" id="bdd-clear-gh-cancel-x" aria-label="Fermer">&times;</button>' +
+          '</div>' +
+          '<div class="modal-card__body" style="display:grid;gap:12px;">' +
+          '<p style="margin:0;font-size:13.5px;line-height:1.5;">' +
+          'Vous allez supprimer tous les fichiers d’archives <code>.json</code> présents dans le dossier GitHub <code>' +
+          escapeHtml(ghCfg.repo + '/' + ghFolderPrefix + (state.storeId === 'ALL' ? '' : concreteStoreId + '/')) +
+          '</code> (branche <code>' +
+          escapeHtml(ghCfg.branch || 'main') +
+          '</code>).' +
+          '</p>' +
+          '<p style="margin:0;font-size:12.5px;color:var(--color-text-muted);">' +
+          'Le fichier <code>README.md</code>, les autres magasins et votre jeton GitHub local restent intacts.' +
+          '</p>' +
+          '<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">' +
+          '<button type="button" class="btn btn--secondary" id="bdd-clear-gh-cancel">Annuler</button>' +
+          '<button type="button" class="btn btn--primary" id="bdd-clear-gh-confirm">Oui, vider les archives GitHub</button>' +
           '</div>' +
           '</div>' +
           '</div>' +
@@ -506,13 +600,161 @@
       });
     }
 
-    var feedbackClose = container.querySelector('#bdd-feedback-close');
-    if (feedbackClose) {
-      feedbackClose.addEventListener('click', function () {
-        localState.feedbackText = '';
+    var ghToggleBtn = container.querySelector('#bdd-gh-toggle-cfg-btn');
+    if (ghToggleBtn) {
+      ghToggleBtn.addEventListener('click', function () {
+        localState.ghConfigOpen = !localState.ghConfigOpen;
         renderBddPage(container, state, handlers);
       });
     }
+
+    var ghCloseCfgBtn = container.querySelector('#bdd-gh-close-cfg-btn');
+    if (ghCloseCfgBtn) {
+      ghCloseCfgBtn.addEventListener('click', function () {
+        localState.ghConfigOpen = false;
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var ghFeedbackClose = container.querySelector('#bdd-gh-feedback-close');
+    if (ghFeedbackClose) {
+      ghFeedbackClose.addEventListener('click', function () {
+        localState.ghFeedbackText = '';
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var ghConfigForm = container.querySelector('#bdd-gh-config-form');
+    if (ghConfigForm && arch) {
+      ghConfigForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var repoVal = (container.querySelector('#bdd-gh-repo').value || '').trim();
+        var folderVal = (container.querySelector('#bdd-gh-folder').value || '').trim();
+        var branchVal = (container.querySelector('#bdd-gh-branch').value || '').trim();
+        var tokenVal = (container.querySelector('#bdd-gh-token').value || '').trim();
+        var autoPushVal = Boolean(container.querySelector('#bdd-gh-autopush').checked);
+        var rememberVal = Boolean(container.querySelector('#bdd-gh-remember').checked);
+
+        arch.saveGitHubConfig({
+          repo: repoVal,
+          folder: folderVal,
+          branch: branchVal,
+          token: tokenVal,
+          autoPush: autoPushVal,
+          rememberLocal: rememberVal
+        });
+
+        localState.ghSyncBusy = true;
+        localState.ghFeedbackType = 'success';
+        localState.ghFeedbackText = 'Vérification de la connexion au dépôt GitHub...';
+        renderBddPage(container, state, handlers);
+
+        arch.testGitHubConnection().then(function (res) {
+          localState.ghSyncBusy = false;
+          if (res && res.ok) {
+            localState.ghFeedbackType = 'success';
+            localState.ghFeedbackText =
+              'Connexion GitHub réussie : ' +
+              res.fullName +
+              (res.isPrivate ? ' (privé)' : '') +
+              '. L’archivage automatique vers ' +
+              (folderVal || 'archives') +
+              '/ est actif.';
+            localState.ghConfigOpen = false;
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify('Connexion GitHub Archives activée (' + res.fullName + ').');
+            }
+          } else {
+            localState.ghFeedbackType = 'error';
+            localState.ghFeedbackText = (res && res.error) || 'Impossible de joindre le dépôt GitHub.';
+          }
+          renderBddPage(container, state, handlers);
+        });
+      });
+    }
+
+    var ghClearTokenBtn = container.querySelector('#bdd-gh-clear-token-btn');
+    if (ghClearTokenBtn && arch) {
+      ghClearTokenBtn.addEventListener('click', function () {
+        arch.saveGitHubConfig({ token: '', rememberLocal: false });
+        localState.ghFeedbackType = 'success';
+        localState.ghFeedbackText = 'Jeton GitHub effacé du navigateur.';
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    function triggerSyncDayToGitHub() {
+      if (!arch || typeof arch.syncDayToGitHub !== 'function') return;
+      if (!hasGhToken) {
+        localState.ghConfigOpen = true;
+        localState.ghFeedbackType = 'error';
+        localState.ghFeedbackText = 'Saisissez votre jeton GitHub (PAT) ci-dessus pour activer l’envoi automatique vers le dossier archives/.';
+        renderBddPage(container, state, handlers);
+        return;
+      }
+      localState.ghSyncBusy = true;
+      localState.ghFeedbackType = 'success';
+      localState.ghFeedbackText = 'Envoi des archives JSON du ' + dayParts.ymd + ' vers GitHub...';
+      renderBddPage(container, state, handlers);
+
+      arch.syncDayToGitHub(concreteStoreId, dayParts.ymd).then(function (res) {
+        localState.ghSyncBusy = false;
+        if (res && res.ok) {
+          localState.ghFeedbackType = 'success';
+          localState.ghFeedbackText =
+            res.pushed > 0
+              ? res.pushed + ' fichier(s) JSON stocké(s) dans ' + ghCfg.repo + '/' + ghFolderPrefix + concreteStoreId + '/' + dayParts.yyyy + '/' + dayParts.mm + '/' + dayParts.dd + '/.'
+              : res.message || 'Aucune fiche à envoyer pour cette date.';
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify(localState.ghFeedbackText);
+          }
+        } else {
+          localState.ghFeedbackType = 'error';
+          localState.ghFeedbackText =
+            (res && (res.error || (res.errors && res.errors.join(' · ')))) || 'Erreur lors de l’envoi vers GitHub.';
+        }
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    function triggerSyncAllBddToGitHub() {
+      if (!arch || typeof arch.syncAllBddArchivesToGitHub !== 'function') return;
+      if (!hasGhToken) {
+        localState.ghConfigOpen = true;
+        localState.ghFeedbackType = 'error';
+        localState.ghFeedbackText = 'Saisissez votre jeton GitHub (PAT) ci-dessus pour synchroniser toutes les archives BDD vers GitHub.';
+        renderBddPage(container, state, handlers);
+        return;
+      }
+      localState.ghSyncBusy = true;
+      localState.ghFeedbackType = 'success';
+      localState.ghFeedbackText = 'Synchronisation complète de toutes les archives BDD (' + concreteStoreId + ') vers GitHub...';
+      renderBddPage(container, state, handlers);
+
+      arch.syncAllBddArchivesToGitHub(concreteStoreId).then(function (res) {
+        localState.ghSyncBusy = false;
+        if (res && res.ok) {
+          localState.ghFeedbackType = 'success';
+          localState.ghFeedbackText =
+            res.pushed + '/' + res.total + ' fichier(s) JSON BDD stocké(s) automatiquement dans ' + ghCfg.repo + '/' + (ghCfg.folder || 'archives') + '/.';
+          if (handlers && handlers.onNotify) {
+            handlers.onNotify(localState.ghFeedbackText);
+          }
+        } else {
+          localState.ghFeedbackType = 'error';
+          localState.ghFeedbackText =
+            (res && (res.error || (res.errors && res.errors.join(' · ')))) || 'Erreur lors de la synchronisation complète.';
+        }
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var syncDayTopBtn = container.querySelector('#bdd-sync-day-gh-top-btn');
+    var syncDayBtn = container.querySelector('#bdd-sync-day-gh-btn');
+    var syncAllBtn = container.querySelector('#bdd-sync-all-gh-btn');
+    if (syncDayTopBtn) syncDayTopBtn.addEventListener('click', triggerSyncDayToGitHub);
+    if (syncDayBtn) syncDayBtn.addEventListener('click', triggerSyncDayToGitHub);
+    if (syncAllBtn) syncAllBtn.addEventListener('click', triggerSyncAllBddToGitHub);
 
     function triggerDayExport() {
       if (!arch || typeof arch.exportDailyArchiveBundle !== 'function') {
@@ -521,7 +763,7 @@
       var res = arch.exportDailyArchiveBundle(concreteStoreId, dayParts.ymd);
       if (handlers && handlers.onNotify) {
         handlers.onNotify(
-          'Archive JSON du jour téléchargée (' + res.totalRecords + ' fiche(s) · ' + res.hierarchy + ').'
+          'Archive JSON du jour exportée (' + res.totalRecords + ' fiche(s) · ' + res.hierarchy + ').'
         );
       }
     }
@@ -538,7 +780,7 @@
         var res = arch.exportSingleModuleArchive(concreteStoreId, dayParts.ymd, mod);
         if (handlers && handlers.onNotify) {
           handlers.onNotify(
-            'Fichier ' + res.filename + ' téléchargé (' + res.count + ' fiche(s) → ' + res.targetPath + ').'
+            'Fichier ' + res.filename + ' exporté (' + res.count + ' fiche(s) → ' + res.targetPath + ').'
           );
         }
       });
@@ -633,7 +875,6 @@
         localState.selectedRecordId = '';
         localState.lastSubscribedKey = '';
 
-        // Vider également le brouillon Prescriptions et l'historique Agent IA en parallèle
         if (typeof pages.clearPrescriptionsForm === 'function') {
           pages.clearPrescriptionsForm();
         }
@@ -642,8 +883,8 @@
         }
 
         var doNotify = function () {
-          localState.feedbackType = 'success';
-          localState.feedbackText =
+          localState.ghFeedbackType = 'success';
+          localState.ghFeedbackText =
             'Toutes les feuilles et tous les compteurs de badges de « ' +
             activeStore.name +
             ' » ont été vidés en parallèle. Vous repartez à zéro.';
@@ -661,6 +902,69 @@
         } else {
           doNotify();
         }
+      });
+    }
+
+    var clearGhBtn = container.querySelector('#bdd-clear-github-btn');
+    if (clearGhBtn) {
+      clearGhBtn.addEventListener('click', function () {
+        if (!hasGhToken) {
+          localState.ghConfigOpen = true;
+          localState.ghFeedbackType = 'error';
+          localState.ghFeedbackText =
+            'Saisissez votre jeton GitHub (PAT) ci-dessus pour pouvoir vider les archives sur GitHub.';
+          renderBddPage(container, state, handlers);
+          return;
+        }
+        localState.confirmClearGitHubOpen = true;
+        renderBddPage(container, state, handlers);
+      });
+    }
+
+    var closeClearGhModal = function () {
+      localState.confirmClearGitHubOpen = false;
+      renderBddPage(container, state, handlers);
+    };
+
+    var clearGhCancelBtn = container.querySelector('#bdd-clear-gh-cancel');
+    var clearGhCancelX = container.querySelector('#bdd-clear-gh-cancel-x');
+    var clearGhBackdrop = container.querySelector('#bdd-clear-gh-backdrop');
+    if (clearGhCancelBtn) clearGhCancelBtn.addEventListener('click', closeClearGhModal);
+    if (clearGhCancelX) clearGhCancelX.addEventListener('click', closeClearGhModal);
+    if (clearGhBackdrop) {
+      clearGhBackdrop.addEventListener('click', function (e) {
+        if (e.target === clearGhBackdrop) closeClearGhModal();
+      });
+    }
+
+    var clearGhConfirmBtn = container.querySelector('#bdd-clear-gh-confirm');
+    if (clearGhConfirmBtn && arch) {
+      clearGhConfirmBtn.addEventListener('click', function () {
+        localState.confirmClearGitHubOpen = false;
+        localState.ghSyncBusy = true;
+        localState.ghFeedbackType = 'success';
+        localState.ghFeedbackText = 'Suppression des fichiers d’archives JSON sur GitHub en cours...';
+        renderBddPage(container, state, handlers);
+
+        arch.clearGitHubArchives(state.storeId).then(function (res) {
+          localState.ghSyncBusy = false;
+          if (res && res.ok) {
+            localState.ghFeedbackType = 'success';
+            localState.ghFeedbackText =
+              res.deleted > 0
+                ? res.deleted + ' fichier(s) JSON supprimé(s) dans ' + ghCfg.repo + '/' + (res.targetPrefix || '') + '.'
+                : 'Aucune archive JSON présente sur GitHub à supprimer.';
+            if (handlers && handlers.onNotify) {
+              handlers.onNotify(localState.ghFeedbackText);
+            }
+          } else {
+            localState.ghFeedbackType = 'error';
+            localState.ghFeedbackText =
+              (res && (res.error || (res.errors && res.errors.join(' · ')))) ||
+              'Erreur lors de la suppression des archives GitHub.';
+          }
+          renderBddPage(container, state, handlers);
+        });
       });
     }
   }
