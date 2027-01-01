@@ -419,7 +419,7 @@
       month: parts.mm,
       day: parts.dd,
       archived_at: new Date().toISOString(),
-      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-52',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-53',
       data: cleanData
     };
   }
@@ -1251,7 +1251,7 @@
       schema: 'optigest-daily-archive-export-v1',
       repository: cfg.repo || 'FCI-APP/OPTIGEST-Archives',
       format: 'text/json-only',
-      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-52',
+      app_version: window.APP_VERSION || window.OPTIGEST_APP_VERSION || '20270101-53',
       store_id: safeStore,
       date: parts.ymd,
       hierarchy: prefixPart + safeStore + '/' + parts.yyyy + '/' + parts.mm + '/' + parts.dd + '/{module}.json',

@@ -636,6 +636,39 @@
       });
     }
 
+    var AUTO_SYNC_GUARD_KEY = 'optigest_auto_sync_ver_v1';
+    var autoSyncScheduled = false;
+
+    function triggerAutoUpdateIfSafe(remoteVersion) {
+      var targetVer = String(remoteVersion || '').trim();
+      if (!targetVer || autoSyncScheduled) {
+        return;
+      }
+      try {
+        if (window.sessionStorage && window.sessionStorage.getItem(AUTO_SYNC_GUARD_KEY) === targetVer) {
+          showUpdateBanner(targetVer);
+          return;
+        }
+      } catch (e) {}
+
+      if (isUserEditingMainContent()) {
+        pendingUpdateVersion = targetVer;
+        showUpdateBanner(targetVer);
+        return;
+      }
+
+      autoSyncScheduled = true;
+      try {
+        if (window.sessionStorage) {
+          window.sessionStorage.setItem(AUTO_SYNC_GUARD_KEY, targetVer);
+        }
+      } catch (e2) {}
+      showToast('Mise à jour automatique vers v' + targetVer + '...');
+      window.setTimeout(function () {
+        performHardSync(targetVer);
+      }, 600);
+    }
+
     function checkForAppUpdate(silent) {
       if (typeof window.fetch !== 'function' || window.location.protocol === 'file:') {
         return;
@@ -658,8 +691,11 @@
           }
           var remoteVersion = String(manifest.version).trim();
           if (loadedVersion && remoteVersion !== loadedVersion) {
-            showUpdateBanner(remoteVersion);
-            if (!silent) {
+            pendingUpdateVersion = remoteVersion;
+            if (silent) {
+              triggerAutoUpdateIfSafe(remoteVersion);
+            } else {
+              showUpdateBanner(remoteVersion);
               showToast('Nouvelle version disponible (v' + remoteVersion + ') — cliquez sur Actualiser.');
             }
           }
@@ -678,8 +714,17 @@
       if (!isSecure) {
         return;
       }
-      var ver = getLoadedAppVersion() || '20270101-52';
+      var ver = getLoadedAppVersion() || '20270101-53';
       var swUrl = './sw.js?v=' + encodeURIComponent(ver);
+      var hadController = Boolean(navigator.serviceWorker.controller);
+
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
+        checkForAppUpdate(true);
+      });
 
       navigator.serviceWorker
         .register(swUrl, { updateViaCache: 'none' })
@@ -687,7 +732,7 @@
           swRegistrationRef = registration;
 
           if (registration.waiting && navigator.serviceWorker.controller) {
-            showUpdateBanner('');
+            checkForAppUpdate(true);
           }
 
           registration.addEventListener('updatefound', function () {
@@ -697,7 +742,7 @@
             }
             installing.addEventListener('statechange', function () {
               if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                showUpdateBanner('');
+                checkForAppUpdate(true);
               }
             });
           });
@@ -720,6 +765,29 @@
     }
 
     registerServiceWorker();
+
+    // Vérification automatique des mises à jour (démarrage, retour sur téléphone/onglet, toutes les 45 s)
+    window.setTimeout(function () {
+      checkForAppUpdate(true);
+    }, 1500);
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        checkForAppUpdate(true);
+      }
+    });
+
+    window.addEventListener('pageshow', function (evt) {
+      if (evt && evt.persisted) {
+        checkForAppUpdate(true);
+      }
+    });
+
+    window.setInterval(function () {
+      if (document.visibilityState === 'visible') {
+        checkForAppUpdate(true);
+      }
+    }, 45000);
 
     if (elements.topbarDemoBtn) {
       elements.topbarDemoBtn.addEventListener('click', function () {

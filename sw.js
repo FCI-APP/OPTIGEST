@@ -6,7 +6,7 @@
    - Laisse passer directement Firebase/Firestore, API Gemini, version.json et assets/
    ========================================================================== */
 
-const APP_VERSION = '20270101-52';
+const APP_VERSION = '20270101-53';
 const CACHE_NAME = 'optigest-shell-' + APP_VERSION;
 
 self.addEventListener('install', function (event) {
